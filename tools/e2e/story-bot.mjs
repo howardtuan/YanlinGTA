@@ -26,7 +26,8 @@ if (flag('help') || flag('h')) {
   --fixed-dt=0.0333       virtual clock: every game frame advances exactly this many seconds (0 = real time)
   --steps-per-frame=N     game frames per real animation frame with --fixed-dt (default swiftshader 4, gpu 1)
   --render-every=N        draw every Nth game frame; 0 = only for screenshots (default swiftshader 0, gpu 1)
-  --quality=low|medium|high|auto   game quality setting (default swiftshader low, gpu auto)
+  --quality=xlow|low|medium|high|ultra|device   game quality (default swiftshader low, gpu device = the
+                          device's default level, desktop medium)
   --seed=1                seed for Math.random (0 = unseeded)
   --timeout=60            wall-clock limit in minutes
   --stall=30              game seconds without progress before the teleport fallback
@@ -60,7 +61,7 @@ let gpu = MODES[0];
 const modeCfg = (m) => ({
   stepsPerFrame: +arg('steps-per-frame', m === 'swiftshader' ? 4 : 1),
   renderEvery: +arg('render-every', m === 'swiftshader' ? 0 : 1),
-  quality: arg('quality', m === 'swiftshader' ? 'low' : 'auto'),
+  quality: arg('quality', m === 'swiftshader' ? 'low' : 'device'),
 });
 const cfg = {
   root: path.resolve(arg('root', path.join(here, '..', '..'))),
@@ -466,7 +467,8 @@ async function openGame() {
       stepsPerFrame: cfg.stepsPerFrame,
       renderEvery: cfg.renderEvery,
       seed: cfg.seed,
-      settings: { quality: cfg.quality, music: 'off' },
+      // 'device': no saved level, the game starts at the device's default (GameLoop resolveQuality)
+      settings: { quality: cfg.quality === 'device' ? undefined : cfg.quality, music: 'off' },
     })}`
   );
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: initSrc });

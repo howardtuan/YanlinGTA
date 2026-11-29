@@ -102,12 +102,14 @@ flowchart TD
 ## 四、 裝置判定、畫質與啟動診斷 (`PerfProfile.js`、`GraphicsConfig.js` & `BootDiag.js`)
 
 ### 1. 裝置二分 (`src/core/PerfProfile.js`)
-全專案只判定一次裝置類型：觸控優先（`matchMedia('(pointer: coarse)')` / `maxTouchPoints`）為 `mobile`，其餘為 `desktop`（`detectDevice()`，可用 `?device=mobile|desktop` 覆寫，`?texscale=` 另可覆寫貼圖縮放）。不讀取 WebGL `UNMASKED_RENDERER_WEBGL`、不猜 GPU 型號。裝置決定**首次開機預設檔位**、自動調畫質的上限與目標幀率，以及**重整類基礎資產預算**：
+全專案只判定一次裝置類型：觸控優先（`matchMedia('(pointer: coarse)')` / `maxTouchPoints`）為 `mobile`，其餘為 `desktop`（`detectDevice()`，可用 `?device=mobile|desktop` 覆寫，`?texscale=` 另可覆寫貼圖縮放）。不讀取 WebGL `UNMASKED_RENDERER_WEBGL`、不猜 GPU 型號。裝置決定**首次開機預設檔位**（舊存檔的 `'auto'` 或非法值也退回這裡）、設定選單框起來的**建議檔位區間**（`recommended`）、低 FPS 提示的門檻，以及**須重啟遊戲類的基礎資產預算**：
 
-| 裝置 (`device`) | `defaultQuality` | `autoMaxQuality` | `targetFps` | `texScale` | 圖集上限 (`atlasMaxW × H`) | `anisotropy` |
+| 裝置 (`device`) | `defaultQuality` | `recommended`（建議區間） | `targetFps` | `texScale` | 圖集上限 (`atlasMaxW × H`) | `anisotropy` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `mobile` | `low` | `high` | `30` | `0.5` | `768 × 1536`（圖集縮放 `0.375`） | `2` |
-| `desktop` | `medium` | `ultra` | `60` | `1.0` | `2048 × 4096` | `4` |
+| `mobile` | `low` | `xlow` / `low`（手機建議） | `30` | `0.5` | `768 × 1536`（圖集縮放 `0.375`） | `2` |
+| `desktop` | `medium` | `xlow` / `low` / `medium` / `high`（電腦建議） | `60` | `1.0` | `2048 × 4096` | `4` |
+
+`ultra`（極致）不在任何裝置的建議區間內，只供玩家手動選用。
 
 > **單一畫質職責邊界**：`PerfProfile` 僅管轄裝置類型、首次預設、貼圖縮放、圖集尺寸、異向過濾與診斷旗標；所有視覺／顯示設定統一由 `src/core/GraphicsConfig.js` 單一持有（見下節）。
 
@@ -128,18 +130,19 @@ flowchart TD
 | `fogScale` | 即時 | 霧濃度倍率 | `2.2` / `1.5` / `1.15` / `1.05` / `1.0` |
 | `far` | 即時 | 相機遠平面（m） | `500` / `800` / `1400` / `2000` / `2600` |
 | `interiorCullDist` | 即時 | 室內家具剔除距離（m） | `30` / `45` / `70` / `100` / `150` |
-| `materialMode` | 重整 | `lambert`（外牆地面 Lambert、不產生法線／粗糙度貼圖）｜`standard` | `lambert` / `lambert` / `standard` / `standard` / `standard` |
-| `antialias` | 重整 | WebGL 原生 MSAA | `false` / `false` / `false` / `true` / `true` |
-| `crowdTier` | 重整 | 人車與世界密度檔（查 `CROWD_SPEC`） | `xlow` / `low` / `medium` / `high` / `ultra` |
-| `fill` | 重整 | 補建街區（`tools/block_survey.json` 依街景／衛星補上的示意建物與地面） | 全部 `true` |
+| `materialMode` | 須重啟遊戲 | `lambert`（外牆地面 Lambert、不產生法線／粗糙度貼圖）｜`standard` | `lambert` / `lambert` / `standard` / `standard` / `standard` |
+| `antialias` | 須重啟遊戲 | WebGL 原生 MSAA | `false` / `false` / `false` / `true` / `true` |
+| `crowdTier` | 須重啟遊戲 | 人車與世界密度檔（查 `CROWD_SPEC`） | `xlow` / `low` / `medium` / `high` / `ultra` |
+| `fill` | 須重啟遊戲 | 補建街區（`tools/block_survey.json` 依街景／衛星補上的示意建物與地面） | 全部 `true` |
 
 - **`CROWD_SPEC[crowdTier]`**：宣告每一檔的天際線建物數（`skyline` 40 / 70 / 180…）、車流數（`traffic` 8 / 14 / 26…）、路人數（`peds` 10 / 18 / 32…）、過年裝飾上限（`festive`）、聖誕布丁人數（`pudding`）、停放機車繪製距離（`parkedDist` 115 / 115 / 260…）、`MapBuilder` 世界密度（`world`：`low` / `low` / `medium` / `high` / `high`）與 `lean`（較輕的補建街區、不建遠景補建 LOD、鐵道／火車／路燈較少投影）。數值逐檔不減少。
 - **引擎直讀 `game.gfx`（#462）**：所有渲染與建置模組只讀解析後的原子值，沒有任何轉譯層。`PostFX.setQuality(gfx.postFx)`、`SkySystem.setShadowQuality(gfx.shadows)`（`off` / `low` 1024、`medium` 2048、`high` 4096）、`SkySystem.setEnvMode(gfx.envLight)`；太陽陰影 `gfx.shadowRate === 2` 隔幀更新（`shadowMap.autoUpdate` 由 `applyDisplay()` 即時切換）；植栽視距 `700 × gfx.viewScale`、室內家具剔除 `gfx.interiorCullDist`（`Kit.cullFurniture`）；`Game.init` 以 `game.crowdSpec = CROWD_SPEC[gfx.crowdTier]` 決定天際線、車流、路人、過年裝飾、布丁人數、停放機車視距、`MapBuilder` 密度與 `lean` 輕量分支，補建街區過濾讀 `gfx.fill`；`GpuMemLifecycle` 的畫布貼圖異向過濾讀 `PerfProfile.anisotropy`；277 麻將牌桌像素比以 `game.gameLoop.pixelRatio()` 為基準最多細 1.5 倍。
 - **解析優先序**（`resolveGraphics`）：`畫質檔位預設 < 玩家自訂細項（settings.gfx）< URL 旗標`（沒有 safeMode 鉗制：玩家選的細部設定一定生效）。
 - **URL 實驗參數**：`?dpr=`、`?shadows=`（`off|low|medium|high`，`0/1`）、`?shadowrate=1|2`、`?ibl=`（`hemi|pmrem`，`0/1`）、`?postfx=`（`off|quarter|half`）、`?lamps=`、`?mat=`（`lambert|standard`）、`?fill=0|1`、`?dynres=0|1`，另有 `?aa=`、`?view=`、`?fog=`。
-- **執行期熱切換**：`game.applyDisplaySettings(patch, { save })` 合併玩家細項（值為 `null` 表示回到檔位預設）、重新解析並由 `GameLoop.applyDisplay(prev)` 同步更新 `renderer`、`SkySystem`（`setShadowQuality(gfx.shadows)` / `setEnvMode(gfx.envLight)`）、`PostFX`（`setQuality(gfx.postFx)`）、`MapBuilder`（`world.setLampLights`）；回傳仍待重整的設定鍵（`reloadPending`，含 `fill`）。`save: false` 供自動化掃描使用，不寫入玩家存檔。`game.setQuality(q)` 切換檔位預設（保留玩家細項）。
+- **執行期熱切換**：`game.applyDisplaySettings(patch, { save })` 合併玩家細項（值為 `null` 表示回到檔位預設）、重新解析並由 `GameLoop.applyDisplay(prev)` 同步更新 `renderer`、`SkySystem`（`setShadowQuality(gfx.shadows)` / `setEnvMode(gfx.envLight)`）、`PostFX`（`setQuality(gfx.postFx)`）、`MapBuilder`（`world.setLampLights`）；回傳仍待重啟遊戲才套用的設定鍵（`reloadPending`，含 `fill`）。`save: false` 供自動化掃描使用，不寫入玩家存檔。`game.setQuality(q)` 切換檔位預設（保留玩家細項）。
 - **持久化**：玩家細項只存與檔位預設不同的鍵於 `cycu-shun-settings-v2` 的 `gfx` 欄位；舊存檔沒有 `gfx` 即等同純檔位預設，舊的獨立 `fill` 欄位在載入時丟棄。設定選單點選任一畫質檔位會清除 `gfx`（一鍵還原）。
-- **設定選單**：「🖼 畫質」為 自動／超低／低／中／高／極致；下方可展開「⚙ 細部顯示設定」：清晰度倍率、視距、自動調整清晰度、太陽陰影、陰影更新（每幀／隔幀）、環境光反射、後製光暈、夜間路燈光源、材質／抗鋸齒／人車密度／補建街區（標示「重整」，全部走 `[data-gfx]` 與 `gfxSet()` 同一條管線）與「還原成畫質檔位預設」；偏離預設時畫質說明顯示「（自訂）」。
+- **設定記憶（#473）**：沒有「自動」畫質。`settings.quality` 記住玩家上次手動選的檔位（`xlow`～`ultra`），未設定時用裝置的 `defaultQuality`；`loadSettings()` 遇到舊版 `'auto'` 或任何非法值會刪掉 `quality`（即退回裝置預設），並清除遺留的 `autoQ`。新玩家的預設設定不寫入檔位。
+- **設定選單**：「🖼 畫質」為 超低／低／中／高／極致 五顆按鈕，依解析後的有效檔位高亮；當前裝置的建議區間以單一色框包住並標「手機建議」（`[超低][低]`）或「電腦建議」（`[超低][低][中][高]`），極致在框外。`#qNote` 只在必要時出現（「目前：X畫質（自訂）」或「材質、抗鋸齒…須重啟遊戲後完全套用」）。下方可展開「⚙ 細部顯示設定」：清晰度倍率、視距、自動調整清晰度、太陽陰影、陰影更新（每幀／隔幀）、環境光反射、後製光暈、夜間路燈光源、材質／抗鋸齒／人車密度／補建街區（標示「（須重啟遊戲）」，全部走 `[data-gfx]` 與 `gfxSet()` 同一條管線）與「還原成畫質檔位預設」。說明文字改為點擊式 `ⓘ`（`.info-i` → 下一列 `.info-pop`，同時只展開一則，觸控可用）：細部設定頂部的總覽說明即時套用與須重啟遊戲的差異（含跨檔位切換時材質／抗鋸齒／人車密度須重啟），每個項目各有一句白話說明（含動態解析度的 `low 0.8x` / `xlow 0.6x` 下限與停用條件）。
 
 ### 2. 啟動檢查點與開發者診斷 (`src/core/BootDiag.js`)
 為防止行動端在載入階段因記憶體尖峰遭瀏覽器強制重整並陷入無限迴圈，`BootDiag` 將啟動麵包屑持久化於 `localStorage`（金鑰 `yanlinGTA.bootDiag.v1`）：
@@ -170,7 +173,7 @@ sequenceDiagram
         Loop->>Loop: accumulator -= 1/60
     end
     Loop->>Logic: 更新角色、車流、任務、相機與室內距離剔除
-    Loop->>Loop: autoQuality() 監測 3 秒區間 FPS 逐階升降畫質
+    Loop->>Loop: dynamicResolution() 調像素比；lowFpsHint() 開放世界持續掉幀時提示一次調低畫質
     alt 電腦桌面 (pc.isOpen) 或全螢幕影片 (videoOpen) 開啟中
         Loop-->>RAF: 略過 3D 渲染（防止打字與影片掉幀）
     else 武嶺翻車影片或 277 麻將桌進行中
@@ -180,20 +183,19 @@ sequenceDiagram
     end
 ```
 
-1. **漸進式自動調畫質（`GameLoop.autoQuality`，#463）**：
-   - **起始檔位**（`resolveQuality`）：手動選的檔位 → 前次自動調整記住的 `settings.autoQ`（不超過裝置的 `autoMaxQuality`）→ 裝置首次預設 `perfProfile.defaultQuality`（`mobile → low`、`desktop → medium`）。不讀 GPU 名稱。
-   - **只在純自動模式介入**：畫質為「自動」且沒有 `settings.gfx` 自訂細項（`autoQualityActive`）。
-   - **分裝置門檻**（`GraphicsConfig.js` `AUTO_TUNING`）：遊玩中先暖機 **3 秒**，之後每 **3 秒**算一次平均幀率。
+1. **低 FPS 建議通知（`GameLoop.lowFpsHint`，#473，取代 #463 的自動升降檔）**：
+   - **遊玩中畫質檔位不會自己改變**：跨 `low ↔ medium` 等檔位會觸發全場景 `recompile()`、PMREM 烘焙、陰影與後製重建（明顯卡頓），且 `materialMode`、`antialias`、`crowdTier` 本來就要重啟遊戲才套用。起始檔位由 `resolveQuality` 決定：玩家上次選的檔位 → 裝置 `defaultQuality`（`mobile → low`、`desktop → medium`）。不讀 GPU 名稱。
+   - **只在開放世界正常遊玩時採樣**（`lowFpsPaused`）：排除非 `play` 狀態、`document.hidden`、電腦（`pc.isOpen`）／影片（`videoOpen`）、手機（`phone.open`）、對話（`hud.inDialog`）、`uiBusy`（過場、麻將、按摩等）、`mahjong.playing`、`zzQuest.film.active`，以及 Gemini Nano 推論中（`Nano.active`，會刻意降頻繪製）。暫停時累計歸零並重新暖機 3 秒。
+   - **觸發條件**：目前檔位高於 `xlow`；若 DRS 啟用中（`low` / `xlow`），像素比須已降到 `dprMin` 才開始累計；之後以 3 秒視窗計算，連續 **12 秒**平均低於裝置門檻（`GraphicsConfig.js` `AUTO_TUNING.hintFps`：手機 `20`、電腦 `25`）就發一次 `hud.toast`：「畫面偏卡（18 fps），建議到「設定 → 畫質」調成「低」」。建議目標由 `lowFpsTarget` 決定：在建議區間內就降一階，高於建議區間則直接建議區間最高檔。
+   - **防打擾**：每次工作階段最多提示 1 次；任何檔位變更（玩家在設定中改檔位）都讓累計重新開始。效能腳本（`tools/perf/page-hook.js` `freezeQuality`）把它關掉，避免 toast 出現在量測畫面中。
 
-     | 裝置 | 目標 | 降一階 | 升一階 | DRS 降 `0.1` | DRS 升 `0.05` |
-     | :--- | :---: | :--- | :--- | :--- | :--- |
-     | `mobile` | 30 FPS | 連續 2 個視窗 `< 20 FPS` | 連續穩定 12 秒 `>= 29 FPS`，且距上次調整 `>= 15 秒`，上限 `high` | 2 秒視窗 `< 24 FPS` | `>= 29 FPS` 且距上次調整 `>= 6 秒` |
-     | `desktop` | 60 FPS | 連續 2 個視窗 `< 25 FPS` | 連續穩定 12 秒 `>= 55 FPS`，且距上次調整 `>= 15 秒`，上限 `ultra` | 2 秒視窗 `< 45 FPS` | `>= 57 FPS` 且距上次調整 `>= 6 秒` |
+     | 裝置 | 低 FPS 提示 | DRS 降 `0.1` | DRS 升 `0.05` |
+     | :--- | :--- | :--- | :--- |
+     | `mobile` | 連續 12 秒 `< 20 FPS` | 2 秒視窗 `< 24 FPS` | `>= 29 FPS` 且距上次調整 `>= 6 秒` |
+     | `desktop` | 連續 12 秒 `< 25 FPS` | 2 秒視窗 `< 45 FPS` | `>= 57 FPS` 且距上次調整 `>= 6 秒` |
 
-   - **防震盪**：每次只移動 1 階（`autoQualityNext`）；本次工作階段曾因掉幀離開的檔位記為當次上限，不再升回去；每次調整後重新暖機。
-   - **跨工作階段漸進**：每次升降檔寫入 `settings.autoQ`，下次重整直接以該檔位啟動，連帶套用它的重整類設定（`materialMode`、`antialias`、`crowdTier`）。設定選單再點一次「自動」即清除並重新從裝置預設開始。
-   - **動態解析度（DRS，`dynRes` 開啟的 `xlow` / `low`）**：每 **2 秒**依上表門檻調整像素比（`dprMin`～`dprCap`）；自動調畫質只在 DRS 已降到下限後才降檔、回到上限後才升檔（先調解析度，不先動視距與人車）。標題畫面與 benchmark 不啟用（benchmark 以 `dprCap` 量測）。
-   - `autoQualityStep` / `autoQualityNext` / `drsStep` / `resolveQuality` 為純函式，`tests/unit/auto-quality.test.js` 覆蓋兩種裝置的升降檔、防震盪上限、DRS 門檻與純自動條件；`tests/arch/no-legacy-gfx.test.js` 靜態掃描 `src/`、`tools/` 確保舊畫質符號不再出現。
+   - **動態解析度（DRS，`dynRes` 開啟的 `xlow` / `low`）**：保留。暖機 3 秒後每 **2 秒**依上表門檻調整像素比（`dprMin`～`dprCap`，`low 0.8x`、`xlow 0.6x` 下限）；玩家手動調「清晰度倍率」或 `?dpr=` 時停用。標題畫面與 benchmark 不啟用（benchmark 以 `dprCap` 量測）。
+   - `lowFpsStep` / `lowFpsTarget` / `lowFpsPaused` / `drsStep` / `resolveQuality` 為純函式，`tests/unit/low-fps-hint.test.js` 覆蓋門檻、連續條件、建議目標、暫停條件與 DRS；`tests/unit/quality-settings.test.js` 覆蓋裝置預設、記憶與舊存檔相容；`tests/arch/no-legacy-gfx.test.js` 靜態掃描 `src/`、`tools/` 確保舊畫質符號不再出現。
 2. **四級效能監控浮層（`src/core/PerfHud.js`）**：
    - 設定選單可選 `關閉`／`簡易`（僅色標 FPS）／`詳細`（1% 低幀、最慢幀、JS 主執行緒負載 %、Chromium JS Heap、Draw Calls、Triangles）／`開發者`（細分邏輯／物理／繪製耗時、紋理與幾何數、著色器數、實體與剛體數、硬體檔位、座標區域與 GPU 名稱）；網址帶 `?perf` 強制以開發者模式顯示（不改存檔）。關閉時完全不執行量測。
 3. **渲染與著色器最佳化契約**：

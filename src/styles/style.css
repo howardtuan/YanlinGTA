@@ -1306,6 +1306,78 @@ body.touch #dlgRing {
 .set-more .set-row {
   padding-left: 12px;
 }
+/* 🖼 畫質 (#473): the device's recommended levels in one framed group, 手機建議 / 電腦建議 on its edge */
+.q-seg {
+  align-items: center;
+  justify-content: flex-end;
+}
+.q-rec {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 6px 5px;
+  border: 1.5px solid #5fd3a0;
+  border-radius: 20px;
+  margin-top: 6px;
+}
+.q-rec-tag {
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 16px;
+  color: #5fd3a0;
+  background: #151829; /* .modal-card */
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.set-hint {
+  color: #a9adbf;
+  font-weight: 400;
+}
+/* ⓘ: tap to open / close the explanation in the row under it (MenuManager bindSettings) */
+.info-i {
+  border: 0;
+  background: transparent;
+  color: #8fb8ff;
+  font-size: 15px;
+  line-height: 1;
+  padding: 4px 6px;
+  margin: -4px 0;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.info-i.on {
+  color: var(--accent);
+}
+.info-pop {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d6d9e6;
+  background: rgba(143, 184, 255, 0.1);
+  border-left: 3px solid #8fb8ff;
+  border-radius: 6px;
+}
+.info-pop[hidden],
+.set-row[hidden] {
+  display: none;
+}
+/* phones: keep a label and its ⓘ on one line; the sliders give up the width instead */
+@media (max-width: 520px) {
+  .set-row label {
+    white-space: nowrap;
+  }
+  .set-row input[type='range'] {
+    width: auto;
+    flex: 1 1 60px;
+    min-width: 60px;
+  }
+}
 .set-row input[type='range'] {
   width: min(260px, 50vw);
   accent-color: #ffd23f;

@@ -2,8 +2,10 @@
  * Device detection (mobile / desktop) and URL experiment flag parser (`?device=`, `?texscale=`, `?diag=`).
  *
  * The game tells exactly two kinds of device apart, once, from touch capability: `mobile` (touch first) and
- * `desktop` (mouse and keyboard). The device decides the quality level a first start uses, how far 自動 may climb,
- * and the load-time asset budget (canvas texture scale, shop-row atlas sheet size, texture anisotropy).
+ * `desktop` (mouse and keyboard). The device decides the quality level a first start uses (and the one an old or
+ * broken saved setting falls back to), which levels the settings menu frames as recommended (`recommended`: the
+ * 手機建議 / 電腦建議 box; 極致 is never recommended, only picked by hand), and the load-time asset budget
+ * (canvas texture scale, shop-row atlas sheet size, texture anisotropy).
  * Everything else about how the game is drawn (pixel ratio, shadows, IBL, post-processing, view distance ...) is
  * owned solely by `GraphicsConfig.js` (presets per quality level, player overrides, URL flags).
  */
@@ -12,7 +14,7 @@ export const DEVICES = Object.freeze({
   mobile: Object.freeze({
     device: 'mobile',
     defaultQuality: 'low',
-    autoMaxQuality: 'high',
+    recommended: Object.freeze(['xlow', 'low']),
     texScale: 0.5,
     atlasMaxW: 768,
     atlasMaxH: 1536,
@@ -22,7 +24,7 @@ export const DEVICES = Object.freeze({
   desktop: Object.freeze({
     device: 'desktop',
     defaultQuality: 'medium',
-    autoMaxQuality: 'ultra',
+    recommended: Object.freeze(['xlow', 'low', 'medium', 'high']),
     texScale: 1,
     atlasMaxW: 2048,
     atlasMaxH: 4096,

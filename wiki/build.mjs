@@ -105,6 +105,8 @@ export function loadWikiData(root = ROOT) {
       github: safeUrl(p.github),
       linkedin: safeUrl(p.linkedin),
       devRole: p.devRole || '',
+      devBadge: p.devBadge || '',
+      devTags: Array.isArray(p.devTags) ? p.devTags : [],
       note: p.note || '',
       avatar,
       avatarSrc,
@@ -191,7 +193,7 @@ function charCard(c, base) {
     <div class="char-id">
       <div class="char-tags">${
         c.group === 'dev'
-          ? '<span class="tag dev-badge">🛠 本遊戲開發者</span>'
+          ? `<span class="tag dev-badge">🛠 本遊戲開發者${c.devBadge ? ` · ${esc(c.devBadge)}` : ''}</span>`
           : `<span class="tag g-${c.group}">${groupLabel}</span>`
       }</div>
       <h3>${esc(c.name)}</h3>
@@ -199,7 +201,13 @@ function charCard(c, base) {
     </div>
   </header>
   ${c.catchphrase ? `<blockquote class="catch">「${esc(c.catchphrase)}」</blockquote>` : ''}
-  ${c.devRole ? `<p class="dev-role"><b>負責開發：</b>${esc(c.devRole)}</p>` : ''}
+  ${
+    c.devTags.length
+      ? `<div class="dev-resp"><span class="dev-resp-label">開發職責：</span><div class="dev-tags">${c.devTags.map((t) => `<span class="dev-pill">${esc(t)}</span>`).join('')}</div></div>`
+      : c.devRole
+        ? `<p class="dev-role"><b>開發職責：</b>${esc(c.devRole)}</p>`
+        : ''
+  }
   ${socialHtml(c)}
   <details>
     <summary>角色檔案</summary>
@@ -349,7 +357,7 @@ ${
     : `<img class="hero-img" src="${base}img/cover.jpg" alt="中原順起來 · 資管要贏 票投彥霖 遊戲封面">`
 }
 <h2 id="about">這是什麼遊戲</h2>
-<p>一款在瀏覽器就能玩的 3D 開放世界競選遊戲。騎著粉白色 JAT SM 穿梭真實比例的中原大學校園，幫候選人彥霖拉票。遊戲裡的同學、室友和開發者，<b>全部由真人改編</b>。</p>
+<p>一款在瀏覽器就能玩的 3D 開放世界競選遊戲。騎著粉白色 JAT SL 穿梭真實比例的中原大學校園，幫候選人彥霖拉票。遊戲裡的同學、室友和開發者，<b>全部由真人改編</b>。</p>
 <div class="callout"><b>屬於我們的大學回憶錄</b><p>這是一群資管系的好朋友，一起動手打造、屬於我們自己的大學回憶錄：宿舍的床位、打工的麥當勞、半夜的麻將桌、彼此的口頭禪和糗事，都被寫進了這座校園。</p></div>
 <h2 id="story">遊戲概覽</h2>
 <div class="overview-grid">
@@ -434,7 +442,7 @@ ${faqs(data)
       [
         'scooter',
         '騎機車穿梭校園：路邊機車隨手借騎',
-        `主角騎著粉白色的 JAT SM 機車在校園與街區之間移動，路邊停的整排機車可以撞出骨牌效應、也能直接騎走；全地圖的三角錐都撞得飛，搭配引擎、甩尾與環境音效。`,
+        `主角騎著粉白色的 JAT SL 機車在校園與街區之間移動，路邊停的整排機車可以撞出骨牌效應、也能直接騎走；全地圖的三角錐都撞得飛，搭配引擎、甩尾與環境音效。`,
       ],
       [
         'phone',
@@ -548,7 +556,14 @@ ${groups
   }
 
   // team
-  const devs = chars.filter((c) => c.group === 'dev');
+  const devOrder = ['richard', 'howard', 'houshe', 'hank', 'garry'];
+  const devs = chars
+    .filter((c) => c.group === 'dev')
+    .sort((a, b) => {
+      const ia = devOrder.indexOf(a.id);
+      const ib = devOrder.indexOf(b.id);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
   return {
     lead: `這 ${devs.length} 位開發者本人也出現在遊戲裡，在校園裡找得到他們。`,
     meta: [`${devs.length} 位開發者`, '原始碼公開'],
@@ -564,8 +579,12 @@ ${groups
   <div class="dev">
     ${avatarHtml(c, base, 'lg')}
     <div>
-      <h3><a href="${link(base, 'characters', `npc-${c.id}`)}">${esc(c.name)}</a> <span class="tag dev-badge">🛠 開發者</span></h3>
-      <p class="dev-role">${esc(c.devRole)}</p>
+      <h3><a href="${link(base, 'characters', `npc-${c.id}`)}">${esc(c.name)}</a> <span class="tag dev-badge">🛠 ${esc(c.devBadge || '開發者')}</span></h3>
+      ${
+        c.devTags.length
+          ? `<div class="dev-tags">${c.devTags.map((t) => `<span class="dev-pill">${esc(t)}</span>`).join('')}</div>`
+          : `<p class="dev-role">${esc(c.devRole)}</p>`
+      }
       ${socialHtml(c)}
     </div>
   </div>`
@@ -606,7 +625,7 @@ export function faqs(data) {
   return [
     [
       'YanlinGTA（中原順起來）是什麼遊戲？',
-      `YanlinGTA（Yanlin Great Times Adventure，中文名「中原順起來 · 資管要贏 票投彥霖」）是一款用瀏覽器就能玩的 3D 開放世界競選遊戲。玩家扮演第 34 屆中原大學資訊管理學系系學會會長候選人彥霖，騎著 JAT SM 穿梭真實比例的中原大學校園與中原夜市，完成任務幫自己拉票。角色由真實的資管系同學、室友與開發者改編。`,
+      `YanlinGTA（Yanlin Great Times Adventure，中文名「中原順起來 · 資管要贏 票投彥霖」）是一款用瀏覽器就能玩的 3D 開放世界競選遊戲。玩家扮演第 34 屆中原大學資訊管理學系系學會會長候選人彥霖，騎著 JAT SL 穿梭真實比例的中原大學校園與中原夜市，完成任務幫自己拉票。角色由真實的資管系同學、室友與開發者改編。`,
     ],
     [
       '要付費或下載安裝嗎？',

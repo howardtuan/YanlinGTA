@@ -51,7 +51,7 @@
   - `chore/*`：CI/CD、設定檔、工具腳本、相依套件與測試補強
 - **短生命週期**：所有分支從最新 `main` 切出，合併後即刪除。
 
-### 2. Push 前本機自驗 CI 與 Headless Smoke / 效能紀錄規範
+### 2. Push 前本機自驗 CI 與 Headless Smoke / 按需效能驗證
 追求流程自動化並避免將失敗的 PR 留給使用者善後，**Push 前必須先在本機跑完 CI 並確認全綠**：
 
 ```bash
@@ -59,26 +59,24 @@ npm run ci
 # 等同依序執行：format:check -> lint -> test -> build -> check:dist
 ```
 
-- **CI 進場煙霧測試與本機真 GPU 效能紀錄分流（iPhone 優先，支援 Mac M 系列與 Linux）**：
-  - **雲端 CI 僅作功能守門**：`npm run ci` 維持純 Node 快速檢查；PR CI 的 `Verify` job（`ubuntu-24.04` + SwiftShader 軟體渲染）自動執行 `npm run test:smoke`（[tools/e2e/smoke.mjs](tools/e2e/smoke.mjs)，掛載於 `/YanlinGTA/`），僅驗證「過初始讀取條進主畫面 (`title`) → 點擊開始過進場讀取條進入遊玩 (`play`)」且 0 執行期錯誤（雲端無硬體 GPU，SwiftShader 軟體幀率不具參考力，不作為效能優化依據）。
-  - **效能紀錄由開發者 Agent 自主判定並於本機真 GPU 自動執行**：目前最佳化第一優先為 **iPhone 瀏覽器**，其次為電腦瀏覽器。每次開 PR 時，**由該開發者的 Agent 依變更內容判斷是否需要補跑效能實測**：
-    - **應執行效能實測**：凡改動涉及地圖／建築／室內（`src/world/`）、實體／行人／車流／火車（`src/entities/`）、渲染／材質／貼圖／記憶體（`src/graphics/`）、核心迴圈與串流（`src/core/`）、物理碰撞（`src/physics/`），或執行期資產與打包設定（`assets/`、`data/`、`vite.config.js`）。
-    - **可略過效能實測**：僅修改文件（`docs/`）、Wiki（`wiki/`）、單元測試（`tests/`）、CI 設定、純劇情對白文字或純 2D DOM 介面等不影響 3D 場景／記憶體之變更（於 PR 模板勾選「與效能無關」即可）。
-  - **免手動抄表全自動流程**：判定需測效能時，Agent 於 `npm run ci`（已產出最新 `dist/`）通過後直接執行：
+- **雲端 CI 僅作功能守門**：`npm run ci` 維持純 Node 快速檢查；PR CI 的 `Verify` job（`ubuntu-24.04` + SwiftShader 軟體渲染）自動執行 `npm run test:smoke`（[tools/e2e/smoke.mjs](tools/e2e/smoke.mjs)，掛載於 `/YanlinGTA/`），驗證「過初始讀取條進主畫面 (`title`) → 點擊開始過進場讀取條進入遊玩 (`play`)」且 0 執行期錯誤，並將確定性資源指標寫入 `$GITHUB_STEP_SUMMARY`（雲端無硬體 GPU，軟體幀率不作為效能依據）。
+- **效能測試採按需同機前後對照（不維護全專案效能資料庫）**：
+  - 一般功能、地圖、物件、UI 或文件 PR **無須執行**效能 Benchmark，維持 PR 內文乾淨即可。
+  - 僅在處理長期效能追蹤 Issue（如 `#469` 及其子 Issue）或明確涉及渲染／記憶體／載入優化時，於本機真 GPU（或遠端 `--cdp`）執行核心基準測試：
     ```bash
+    # iPhone 模擬三段完整路線（430x932@3x，?device=mobile）；桌機改用 npm run bench:desktop -- --no-build
     npm run bench:iphone -- --no-build
-    # 若已建立 PR，亦可一鍵將剛跑完的結果與輕量標記自動寫入該 PR 內文：
-    npm run perf:attach -- <PR編號>
+    # 若需與基準 Commit／相依 PR 對照，重跑基準產出 JSON 後於同一台機器執行：
+    npm run bench:iphone -- --no-build --compare=<baseline-report.json>
     ```
-    > **沙盒權限提醒**：若 AI Agent 預設在受限沙盒內執行指令，執行 `npm run bench:iphone` 時**必須申請宿主機執行權限（跳脫沙盒）**，才能存取本機 Chrome 與真實硬體 GPU（Mac Apple Metal / Linux Vulkan·EGL 獨顯或內顯），避免退回軟體渲染。腳本會自動以 iPhone 模擬環境（`430x932@3x`、`?device=mobile`）跑完遊戲內 99 秒三段 Benchmark 並連同**完整宿主機硬體資訊**與 `<!-- yanlin-perf:v1 -->` 輕量標記輸出至 `tools/e2e/out/bench/pr-perf-section.md`，嚴禁手填數字而省略硬體環境表。
-  - **按需對比原則（平時不自動做對比）**：開 PR 時僅記錄當次真實數據，不做前後對比輸出；**僅當使用者主動要求檢視歷史演進或比對特定 PR／修改前後差異時**，Agent 才執行 `npm run perf:history` 或 `npm run perf:compare`（自動從 GitHub Merged PRs 增量同步至本機輕量單檔 `tools/.cache/perf-history.jsonl`，自動區分跨機通用的 iPhone 記憶體／Draw Calls／三角形與同款 GPU 的 FPS／耗時）。
+    > **沙盒權限提醒**：若 AI Agent 預設在受限沙盒內執行指令，執行 `npm run bench:iphone` / `bench:desktop` / `profile_scene` 時**必須申請宿主機執行權限（跳脫沙盒）**，才能存取本機 Chrome 與真實硬體 GPU（Mac Apple Metal / Linux Vulkan·EGL 獨顯或內顯），避免退回軟體渲染。基線一律從相依追蹤 Issue／PR 查找或直接切回基準 Commit 在同機重跑取得，並將對照數據與運行硬體附在該優化 PR 內文即可。
 
 若改動涉及特定子系統的進階驗證（如 WASM 精度測試、E2E 劇本測試、室內平面圖產圖等），請依改動性質視需要補跑，完整指令清冊見 [docs/dev/developer-guide.md](docs/dev/developer-guide.md)。
 
 ### 3. PR 策略與全自動合併 (Auto-merge)
 - **僅允許 Merge Commit**：上游鎖定 **Create a merge commit**（禁用 Squash / Rebase）。送出 PR 前請在分支內整理好乾淨、有意義的 Commit，避免把雜亂的 `wip` 歷史帶入 `main`。
 - **CI 必過才可合併**：須通過 [ci.yml](.github/workflows/ci.yml) 全部 2 項平行檢查（`Verify` 含 Headless Chrome Smoke Test、`Docker Build Verification`）。
-- **PR 內文須遵循模板**：建立 PR 時須依 [.github/pull_request_template.md](.github/pull_request_template.md) 填寫驗證項與效能／硬體紀錄；上游已開放 Auto-merge（`Required approvals = 0`），具權限者建立 PR 後可立即設定自動合併，讓 CI 全綠後直接合併：
+- **PR 內文須遵循模板**：建立 PR 時須依 [.github/pull_request_template.md](.github/pull_request_template.md) 填寫變更說明與驗證項目；上游已開放 Auto-merge（`Required approvals = 0`），具權限者建立 PR 後可立即設定自動合併，讓 CI 全綠後直接合併：
 
 ```bash
 gh pr create --repo howardtuan/YanlinGTA --base main --head <owner>:<branch> --title "<type>(<scope>): <簡述>" --body-file <pr-body.md>

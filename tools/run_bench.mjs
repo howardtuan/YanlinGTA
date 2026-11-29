@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Cross-platform (Mac M-series Metal & Linux NVIDIA/AMD/Intel GPU) automated runner for the
 // in-game ~155-second Benchmark (src/systems/Benchmark.js), defaulting to iPhone simulation
-// (430x932@3x, ?device=mobile). Outputs bench-report.json, ready-to-attach PR Markdown
-// (pr-perf-section.md + <!-- yanlin-perf:v1 -->), and updates tools/.cache/perf-history.jsonl.
+// (430x932@3x, ?device=mobile). Outputs bench-report.json and console Markdown summary,
+// with optional --compare=<baseline-report.json> for same-machine before/after diffs.
 //
 //   node tools/run_bench.mjs [--desktop] [--quality=low] [--engine=chrome|webkit]
-//     [--vsync] [--swiftshader] [--no-build|--build] [--pr=<number>] [--no-record]
-//     [--out=tools/e2e/out/bench] [--seed=1337] [--timeout=420] [--sweep] [--sweep-time=10] [--no-toplay]
+//     [--vsync] [--swiftshader] [--no-build|--build] [--out=tools/e2e/out/bench]
+//     [--out-report=<path>] [--compare=<baseline-report.json>]
+//     [--seed=1337] [--timeout=420] [--sweep] [--sweep-time=10] [--no-toplay]
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,13 +18,11 @@ import { launchChrome, launchHardwareChrome, connectPage, defaultChromePath } fr
 import { launchWebKitDriver } from './perf/drivers.mjs';
 import { DEFAULT_SWEEP, formatSweepMarkdown } from './perf/sweep_lib.mjs';
 import {
-  buildCompactRecord,
-  formatPrPerfSection,
-  injectPerfSectionIntoPrBody,
-  parseJsonl,
-  serializeJsonl,
-  upsertRecords,
-} from './perf/history_lib.mjs';
+  buildSummaryRecord,
+  compareBenchReports,
+  formatBenchComparisonMarkdown,
+  formatBenchMarkdown,
+} from './perf/bench_lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -44,10 +43,9 @@ if (flag('help') || flag('h')) {
   --vsync               keep display vsync cap (default: uncapped in Chrome to measure true headroom)
   --swiftshader         allow CPU software WebGL (only for debugging; FPS is not representative)
   --build | --no-build  force or skip npm run build (default: build if dist/index.html is missing)
-  --pr=<number>         automatically attach the result section into GitHub PR #<number> via gh
-  --repo=<owner/name>   GitHub repo for --pr (default: howardtuan/YanlinGTA)
-  --no-record           do not save record into tools/.cache/perf-history.jsonl
   --out=<dir>           output directory (default: tools/e2e/out/bench)
+  --out-report=<file>   write JSON report to a custom path (default: <out>/bench-report.json)
+  --compare=<file>      compare this run against a baseline bench-report.json (writes <out>/bench-compare.md)
   --cdp=<port>          use a Chrome already running with remote debugging on 127.0.0.1:<port>
                         (e.g. ~/Workspace/scripts/remote-chrome.mjs on another machine); it is not closed
   --serve-host=<host>   serve on 0.0.0.0 and give Chrome http://<host>:<port>/ (for a Chrome on another machine)
@@ -77,9 +75,8 @@ const seed = +arg('seed', 1337);
 const timeoutMs = +arg('timeout', 420) * 1000;
 const distDir = path.resolve(ROOT, arg('dist', 'dist'));
 const outDir = path.resolve(ROOT, arg('out', path.join('tools', 'e2e', 'out', 'bench')));
-const dbPath = path.resolve(ROOT, 'tools', '.cache', 'perf-history.jsonl');
-const prNum = arg('pr', '') ? +arg('pr', '') : null;
-const repo = arg('repo', 'howardtuan/YanlinGTA');
+const outReportArg = arg('out-report', '');
+const compareArg = arg('compare', '');
 const chromePath = arg('chrome', defaultChromePath());
 const CDP_PORT = +arg('cdp', 0);
 const serveHost = arg('serve-host', '');
@@ -433,7 +430,7 @@ try {
     git: {
       commit: git.commit,
       branch: git.branch,
-      pr: prNum,
+      subject: git.subject,
     },
     config: {
       engine,
@@ -486,44 +483,26 @@ try {
     screenshot: shotName,
   };
 
-  const compact = buildCompactRecord(report, {
-    pr: prNum,
-    title: git.subject,
-  });
-  const prSectionMd = formatPrPerfSection(compact);
+  const summary = buildSummaryRecord(report, { title: git.subject });
+  const summaryMd = formatBenchMarkdown(summary);
 
-  const reportFile = path.join(outDir, 'bench-report.json');
-  const mdFile = path.join(outDir, 'pr-perf-section.md');
+  const reportFile = outReportArg
+    ? path.resolve(ROOT, outReportArg)
+    : path.join(outDir, 'bench-report.json');
+  fs.mkdirSync(path.dirname(reportFile), { recursive: true });
   fs.writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
-  fs.writeFileSync(mdFile, `${prSectionMd}\n`);
 
-  if (!flag('no-record')) {
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-    const existing = fs.existsSync(dbPath) ? parseJsonl(fs.readFileSync(dbPath, 'utf8')) : [];
-    const merged = upsertRecords(existing, [compact]);
-    fs.writeFileSync(dbPath, serializeJsonl(merged));
-    say(`saved record to ${path.relative(ROOT, dbPath)} (total ${merged.length} entries)`);
-  }
+  console.log(`\n${summaryMd}\n`);
+  say(`wrote ${path.relative(ROOT, reportFile)}`);
 
-  console.log(`\n${prSectionMd}\n`);
-  say(`wrote ${path.relative(ROOT, reportFile)} and ${path.relative(ROOT, mdFile)}`);
-
-  if (prNum != null && Number.isFinite(prNum)) {
-    say(`attaching performance section to PR #${prNum} (${repo})...`);
-    const curBody = execFileSync(
-      'gh',
-      ['pr', 'view', String(prNum), '--repo', repo, '--json', 'body', '--jq', '.body'],
-      { cwd: ROOT, encoding: 'utf8' }
-    );
-    const nextBody = injectPerfSectionIntoPrBody(curBody, prSectionMd);
-    const tmpBody = path.join(outDir, `pr-${prNum}-body.md`);
-    fs.writeFileSync(tmpBody, nextBody);
-    execFileSync('gh', ['pr', 'edit', String(prNum), '--repo', repo, '--body-file', tmpBody], {
-      cwd: ROOT,
-      stdio: 'inherit',
-    });
-    fs.rmSync(tmpBody, { force: true });
-    say(`updated PR #${prNum} description.`);
+  if (compareArg) {
+    const baseFile = path.resolve(ROOT, compareArg);
+    const baseline = JSON.parse(fs.readFileSync(baseFile, 'utf8'));
+    const cmpMd = formatBenchComparisonMarkdown(compareBenchReports(baseline, summary));
+    const cmpFile = path.join(outDir, 'bench-compare.md');
+    fs.writeFileSync(cmpFile, `${cmpMd}\n`);
+    console.log(`\n${cmpMd}\n`);
+    say(`wrote ${path.relative(ROOT, cmpFile)}`);
   }
 } finally {
   if (runner) await runner.close();

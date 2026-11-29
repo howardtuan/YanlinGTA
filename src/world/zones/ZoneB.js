@@ -39,6 +39,7 @@
 //    凸四邊形形心一定在裡面（水塔抽取照舊）；附近只有沒名字的 service 路，原本、現在都不是店面牆。
 //  - 自建構件不加 reserved，碰撞用 Interiors.addWall（地圖植栽之後才加）；南面大階梯用 data.levels（同 A 區圖書館平台）。
 import * as THREE from 'three';
+import { paintMeshes } from '../Kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { H, Hgrid, groundY } from '../Terrain.js';
 import { canvasTexture } from '../../graphics/GpuMemLifecycle.js';
@@ -960,12 +961,14 @@ class Acc {
       : this.panel(m, B, A, y0, y1, tu, tv);
   }
   finish(group) {
+    const meshes = [];
     for (const [m, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat(m));
       mesh.castShadow = !['board', 'gravel', 'deck', 'quarry', 'skyGlass', 'door'].includes(m);
       mesh.receiveShadow = true;
-      group.add(mesh);
+      meshes.push(mesh);
     }
+    for (const mesh of paintMeshes(meshes)) group.add(mesh);
   }
 }
 function sign(group, tex, w, h, x, y, z, nx, nz, emissive = 0.1, metal = 0.3) {

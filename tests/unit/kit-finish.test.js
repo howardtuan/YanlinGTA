@@ -1,7 +1,18 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { Interiors, Kit, MATS, ROWT, T, TEX, YHT, finishRow, sg } from '../../src/world/Kit.js';
+import {
+  Interiors,
+  Kit,
+  MATS,
+  ROWT,
+  T,
+  TEX,
+  YHT,
+  finishRow,
+  paintMeshes,
+  sg,
+} from '../../src/world/Kit.js';
 import {
   configureGpuMem,
   flushShared,
@@ -308,5 +319,64 @@ describe('Kit.js 圖集寬度收斂、跨區共用貼圖快取與立即釋放', 
     flushShared(scene);
     expect(scr.image.width).toBe(128); // mobile 0.5x of 256 -> kept alive
     expect(scr.userData.canvasReleased).toBeUndefined();
+  });
+
+  it('finishRow 依 128 m 地面格分開合併大量的同種表面，少量的仍合成一個網格（#470）', () => {
+    fakeContext();
+    configureGpuMem(profile('desktop'), fakeRenderer());
+    const build = (n) => {
+      const scene = new THREE.Scene();
+      const I = new Interiors(scene);
+      const kits = [0, 500].map((x) => {
+        const k = new Kit(I, x, 0, 0);
+        for (let i = 0; i < n; i++) k.box(i * 0.03, i * 0.03 + 0.02, 2, 3, 0.5, 1, 'gray');
+        return k;
+      });
+      finishRow(scene, kits);
+      return scene.children
+        .find((o) => o.name === 'shopRow')
+        .children.filter((o) => o.name === 'row:painted');
+    };
+    // 2 x 1,700 boxes x 12 triangles = 40,800 (over ROW_SPLIT_MIN): one mesh per square, each bounded around its own house
+    const split = build(1700);
+    expect(split).toHaveLength(2);
+    const xs = split.map((m) => m.geometry.boundingSphere.center.x).sort((a, b) => a - b);
+    expect(xs[0]).toBeLessThan(100);
+    expect(xs[1]).toBeGreaterThan(400);
+    expect(split.every((m) => m.geometry.boundingSphere.radius < 60)).toBe(true);
+    // 2 x 20 boxes: not worth a second draw
+    const small = build(20);
+    expect(small).toHaveLength(1);
+    expect(small[0].geometry.index.count / 3).toBe(2 * 20 * 12);
+  });
+
+  it('paintMeshes 把同種純色表面合成一個頂點色網格，貼圖、會發光的與單獨一種的照舊（#470）', () => {
+    const box = () => new THREE.BoxGeometry(1, 1, 1);
+    const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
+    const red = new THREE.Mesh(box(), std({ color: '#c0202b' }));
+    const gray = new THREE.Mesh(box(), std({ color: '#a9a9a4' }));
+    const shiny = new THREE.Mesh(box(), std({ color: '#ffffff', roughness: 0.2 }));
+    const tex = new THREE.Mesh(box(), std({ map: new THREE.Texture() }));
+    const glow = std({ color: '#888888', emissive: '#ffd49a', emissiveIntensity: 0 });
+    glow.userData.glow = 1;
+    const lit = new THREE.Mesh(box(), glow);
+    for (const m of [red, gray, shiny, tex, lit]) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+    const out = paintMeshes([red, gray, shiny, tex, lit]);
+    expect(out).toHaveLength(4);
+    for (const m of [shiny, tex, lit]) expect(out).toContain(m);
+    const painted = out.find((m) => m.name === 'zone:painted');
+    expect(painted.material.type).toBe('MeshStandardMaterial');
+    expect(painted.material.vertexColors).toBe(true);
+    expect(painted.material.roughness).toBe(0.85);
+    expect(painted.castShadow && painted.receiveShadow).toBe(true);
+    const c = painted.geometry.attributes.color,
+      n = c.count / 2;
+    const want = new THREE.Color('#c0202b');
+    expect([c.getX(0), c.getY(0), c.getZ(0)]).toEqual([want.r, want.g, want.b].map(Math.fround));
+    const want2 = new THREE.Color('#a9a9a4');
+    expect([c.getX(n), c.getY(n), c.getZ(n)]).toEqual([want2.r, want2.g, want2.b].map(Math.fround));
   });
 });

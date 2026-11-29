@@ -49,9 +49,20 @@ function tag(o, skipTiny) {
 
 // tags the scene now and again every `everyMs` (people and vehicles appear while you play);
 // skipTiny(): whether tiny casters should skip the shadow pass right now
+//
+// Skinned bodies and the half-rate shadow map (#473 reopened: 彥霖 trailing his own body on medium).
+// three.js (r160) refreshes a skeleton's bone matrices at most once per info.render.frame (WebGLObjects.update).
+// WebGLRenderer.render() culls the scene (skeleton.update for frame F), then does frame++ and draws the shadow map,
+// which calls objects.update again under F + 1. The next render() starts with F + 1 as well, so its skinned meshes
+// count as already updated and keep last frame's bones, unless the shadow map is drawn again on that frame (it
+// refreshes them before the colour pass). With shadowRate 2 (shadow map every other frame) and exactly one render()
+// per frame (postFx 'off': no composer passes in between bumping the counter) every second frame showed the
+// character's skinned torso, arms and legs one frame behind its rigid head, hands and shoes: a ghost trail while
+// moving, on medium only. The shadow pass now uses up its own frame number, so the next render() never shares it.
 export function installShadowDepth(renderer, scene, skipTiny = () => false, everyMs = 1000) {
   const sm = renderer.shadowMap,
-    render = sm.render.bind(sm);
+    render = sm.render.bind(sm),
+    info = renderer.info.render;
   let next = 0;
   sm.render = (lights, sc, camera) => {
     const now = performance.now();
@@ -61,5 +72,6 @@ export function installShadowDepth(renderer, scene, skipTiny = () => false, ever
       scene.traverse((o) => tag(o, t));
     }
     render(lights, sc, camera);
+    info.frame++;
   };
 }

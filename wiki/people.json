@@ -5,7 +5,9 @@
     "relations：想在 Wiki 換掉 data/npcs.json 的人際關係文字時才填。",
     "linkedin、github：填完整網址（https://www.linkedin.com/in/帳號/、https://github.com/帳號）；留空字串時頁面顯示「待補」。",
     "social: false 的角色（AI）不顯示社群連結。AI 頭貼在 wiki/img/<id>_av.jpg（node tools/wiki-holo-avatars.mjs 產生）。",
-    "devRole：開發者負責的部分，會列在「開發團隊」區塊。",
+    "devRole：開發者負責的部分，會列在「開發團隊」與角色卡片。",
+    "devBadge：開發者在團隊頁的定位徽章（等重支柱），例如「世界與物理」。",
+    "devTags：開發者在團隊頁的領域標籤（精簡 Pill），例如 [\"開放世界\", \"物理碰撞\", \"連線麻將\"]。",
     "extras：不在 data/npcs.json（遊戲裡沒有實體 NPC）、只放在 Wiki 的角色，欄位跟 data/npcs.json 一樣。"
   ],
   "people": {
@@ -17,20 +19,26 @@
     },
     "houshe": {
       "group": "dev",
-      "devRole": "建築物內部規劃、店家功能",
+      "devBadge": "場景與細節",
+      "devTags": ["特色店家", "角色細節", "林口演唱會"],
+      "devRole": "特色店家、角色細節、林口演唱會",
       "linkedin": "",
       "github": "https://github.com/GaeunHome"
     },
     "richard": {
       "group": "dev",
-      "devRole": "地圖規劃、建築物建模",
+      "devBadge": "世界與物理",
+      "devTags": ["世界建模", "物理碰撞", "連線麻將"],
+      "devRole": "世界建模、物理碰撞、連線麻將",
       "linkedin": "",
       "github": "https://github.com/richardkuo2002"
     },
     "howard": {
       "group": "dev",
       "relations": "彥霖的同班同學；279 寢室友：漢克（睡他上舖）、肉舖老闆。",
-      "devRole": "任務開發、NPC 角色設計、手機與電腦 App",
+      "devBadge": "玩法與系統",
+      "devTags": ["任務劇情", "NPC 互動", "官方 Wiki"],
+      "devRole": "任務劇情、NPC 互動、官方 Wiki",
       "linkedin": "https://www.linkedin.com/in/howardtuan/",
       "github": "https://github.com/howardtuan"
     },
@@ -46,7 +54,9 @@
     },
     "hank": {
       "group": "dev",
-      "devRole": "程式碼優化、效能優化",
+      "devBadge": "架構與效能",
+      "devTags": ["工程架構", "效能優化", "CI/CD"],
+      "devRole": "工程架構、效能優化、CI/CD",
       "linkedin": "https://www.linkedin.com/in/hank1224/",
       "github": "https://github.com/hank1224"
     },
@@ -82,14 +92,13 @@
     },
     "garry": {
       "group": "dev",
-      "devRole": "室內設計規劃、遊戲任務測試",
+      "devBadge": "室內與測試",
+      "devTags": ["建築室內製圖", "任務測試"],
+      "devRole": "建築室內製圖、任務測試",
       "linkedin": "",
       "github": "https://github.com/6412RAY"
     },
     "laoda": {
-      "wiki": false
-    },
-    "xiaoyun": {
       "wiki": false
     },
     "club_qi": {

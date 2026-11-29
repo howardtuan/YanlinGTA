@@ -68,6 +68,21 @@ describe('wiki', () => {
     );
   });
 
+  it('開發團隊頁依指定順序顯示五位開發者的定位徽章與領域標籤', () => {
+    const teamHtml = renderPages(loadWikiData())[pageFile('team')];
+    const names = [...teamHtml.matchAll(/<div class="dev">[\s\S]*?<h3><a [^>]+>([^<]+)<\/a>/g)].map(
+      (m) => m[1]
+    );
+    expect(names).toEqual(['理查', '霍華德', '侯舌', '漢克', '黃蓋瑞']);
+    for (const id of ['richard', 'howard', 'houshe', 'hank', 'garry']) {
+      const p = people[id];
+      expect(p.devBadge, id).toBeTruthy();
+      expect(Array.isArray(p.devTags) && p.devTags.length > 0, id).toBe(true);
+      expect(teamHtml, id).toContain(`🛠 ${p.devBadge}`);
+      for (const tag of p.devTags) expect(teamHtml, `${id}:${tag}`).toContain(tag);
+    }
+  });
+
   it('最新消息：id 不重複、日期格式對、照片存在，頁面依新到舊列出', () => {
     const { posts } = JSON.parse(fs.readFileSync('wiki/news.json', 'utf-8'));
     expect(posts.length).toBeGreaterThan(0);

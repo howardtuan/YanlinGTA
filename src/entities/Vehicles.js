@@ -139,7 +139,7 @@ export function buildScooter(color) {
   return g;
 }
 
-// JAT SM 125 (極地白): white / dark-grey angular bodywork with red pinstripes, black split-spoke
+// JAT SL 125 (極地白): white / dark-grey angular bodywork with red pinstripes, black split-spoke
 // wheels, petal front disc, red-stitched black seat, pink rear hugger. Modelled from side and 3/4
 // reference photos; profiles below are in metres (z forward, y up, ground 0), scaled 1.08 to the
 // game's rider. Right side of the bike is -x (exhaust), left side +x (air box, front disc).
@@ -580,7 +580,7 @@ export function buildJetSL() {
   const amberDS = amber.clone();
   amberDS.side = THREE.DoubleSide;
   for (const s of [-1, 1]) {
-    // headlight unit, set into the slanted face like the real JAT SM: an eye-shaped recess pointing
+    // headlight unit, set into the slanted face like the real JAT SL: an eye-shaped recess pointing
     // up to the outside, dark chrome reflector, small projector, an L-shaped LED light guide along the
     // top and outer edge, and a clear outer cover. Built in face-plane coordinates (u out, v up).
     {
@@ -1112,7 +1112,7 @@ export function buildJetSL() {
   g.add(pb);
   g.add(tube([0, 0.5, -0.97], [0, 0.52, -1.006], 0.012, black));
 
-  // ---- decals: JAT SM on the tail panels, JAT on the cowl ----
+  // ---- decals: JAT SL on the tail panels, JAT on the cowl ----
   const jet = decalTex((c, w, h) => {
     c.font = 'italic 900 70px "Arial Black",system-ui';
     c.fillStyle = '#111';
@@ -1120,7 +1120,7 @@ export function buildJetSL() {
     c.fillText('JAT', 8, 46);
     c.font = 'italic 900 34px system-ui';
     c.fillStyle = '#d4143c';
-    c.fillText('SM', 158, 34);
+    c.fillText('SL', 158, 34);
     c.fillStyle = '#d4143c';
     c.font = 'italic 700 14px system-ui';
     c.fillText('LIQUID COOLED', 10, 84);
@@ -2377,9 +2377,9 @@ export function buildZmax(color = '#0e0f11') {
   return g;
 }
 
-// 大A（使用者附圖）：方正直立的車頭面板、高平把手、平底踏板、長平座墊、後扶手、12 吋越野胎。z 向前、y 向上，單位公尺。
-//  'gd'：肉舖老闆的新款大A —— 夜幕灰（深灰藍消光側板、霧黑外殼），黑色面罩裡左右並排兩顆圓燈，黑框輪圈、塊狀越野胎；
-//  'zz'：吱吱的舊款大A —— 白色車殼、紅色車頭上蓋、上小下大兩顆燈、紅色輪框與紅色後避震、黑座墊、管狀後扶手。
+// 大B（使用者附圖）：方正直立的車頭面板、高平把手、平底踏板、長平座墊、後扶手、12 吋越野胎。z 向前、y 向上，單位公尺。
+//  'gd'：肉舖老闆的新款大B —— 夜幕灰（深灰藍消光側板、霧黑外殼），黑色面罩裡左右並排兩顆圓燈，黑框輪圈、塊狀越野胎；
+//  'zz'：吱吱的舊款大B —— 白色車殼、紅色車頭上蓋、上小下大兩顆燈、紅色輪框與紅色後避震、黑座墊、管狀後扶手。
 export function buildDaA(style = 'gd') {
   const g = new THREE.Group(),
     gd = style === 'gd';
@@ -2519,7 +2519,7 @@ export function buildDaA(style = 'gd') {
     )
   ); // high front fender
   for (const s of [-1, 1]) g.add(tube([0.09 * s, 0.86, 0.58], [0.09 * s, R, ZF], 0.026, matte));
-  // floorboard, black lower body, side panels in the body colour, 大A lettering
+  // floorboard, black lower body, side panels in the body colour, 大B lettering
   g.add(box(0.42, 0.06, 0.6, matte, 0, 0.38, 0.14));
   g.add(
     panel(
@@ -2570,7 +2570,7 @@ export function buildDaA(style = 'gd') {
       c.fillStyle = gd ? '#d9dde3' : '#cf1f2b';
       c.font = 'italic 900 66px Arial,sans-serif';
       c.textBaseline = 'middle';
-      c.fillText('大A', 24, h / 2);
+      c.fillText('大B', 24, h / 2);
     },
     256,
     96
@@ -2948,7 +2948,7 @@ export class Vehicle {
         label: '漢克的 ZMAX',
       });
     } else if (kind === 'scooter' && (opt.model === 'daa_gd' || opt.model === 'daa_zz')) {
-      // 肉舖老闆／吱吱的大A (src/entities/npcs/Zz.js)
+      // 肉舖老闆／吱吱的大B (src/entities/npcs/Zz.js)
       const gd = opt.model === 'daa_gd';
       this.mesh = buildDaA(gd ? 'gd' : 'zz');
       this.model = opt.model;
@@ -2964,7 +2964,7 @@ export class Vehicle {
         grip: 9,
         seat: new THREE.Vector3(0, 0.08, -0.32),
         exitSide: 1.0,
-        label: gd ? '肉舖老闆的大A' : '吱吱的大A',
+        label: gd ? '肉舖老闆的大B' : '吱吱的大B',
       });
     } else if (kind === 'scooter' && BIKES[opt.model]) {
       // 重機 (big bike): handled like a scooter, faster, longer, the rider sits higher
@@ -3012,7 +3012,7 @@ export class Vehicle {
         grip: 9,
         seat: opt.jet ? new THREE.Vector3(0, 0.08, -0.3) : new THREE.Vector3(0, 0.09, -0.29),
         exitSide: 1.0,
-        label: opt.jet ? '我的 JAT SM' : TYPE_NAMES[vt],
+        label: opt.jet ? '我的 JAT SL' : TYPE_NAMES[vt],
         jet: !!opt.jet,
       });
     } else if (kind === 'bus') {

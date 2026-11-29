@@ -1,4 +1,4 @@
-/* YanlinGTA Wiki：JAT SM 的粉紅色當主色，支援淺色／深色 */
+/* YanlinGTA Wiki：JAT SL 的粉紅色當主色，支援淺色／深色 */
 :root {
   --pink: #e8577e;
   --pink-soft: #ffe3ec;
@@ -472,6 +472,10 @@ dd {
   border-radius: var(--radius);
 }
 .dev h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   font-size: 19px;
 }
@@ -481,6 +485,37 @@ dd {
 }
 .dev .dev-role {
   margin-top: 4px;
+}
+.dev-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.dev-resp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.dev-resp-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dev);
+}
+.dev-resp .dev-tags {
+  margin-top: 0;
+}
+.dev-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--dev) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dev) 28%, var(--line));
+  white-space: nowrap;
 }
 .repo {
   margin-top: 20px;

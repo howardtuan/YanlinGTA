@@ -371,6 +371,51 @@ describe('ParkedScooters (Option B: instanced render + collision + domino knock 
     expect(farChunk.paintIm.visible).toBe(false);
   });
 
+  it('draws each scooter by its camera distance: full model, distant LOD or nothing past parkedDist (#471)', () => {
+    const spots = [];
+    for (let i = 0; i < 8; i++) spots.push([i * 30 + 5, 7, 0, '#b8282a', 0.07, 0]); // 5 .. 215 m along x
+    const { game } = makeMockGame({ motoSpots: spots, streetScooters: [], streetCars: [] });
+    game.crowdSpec = { parkedDist: 100, parkedLod: 50 };
+    game.camera = { position: new THREE.Vector3(0, 1.5, 0) };
+    const ps = new ParkedScooters(game);
+    const drawn = (lod) =>
+      ps.chunks.reduce(
+        (n, c) => n + (lod ? c.loIm : c.paintIm).count * (c.paintIm.visible || c.loIm.visible),
+        0
+      );
+    // 5 / 35 m full, 65 / 95 m LOD, the rest (125 m and on) not drawn
+    expect([drawn(0), drawn(1)]).toEqual([2, 2]);
+    for (const s of ps.scooterSlots) {
+      const d = Math.hypot(s.x, s.z - 0);
+      if (d < 50) expect(s.lodIm.userData.lod).toBe(0);
+      else if (d < 100) expect(s.lodIm.userData.lod).toBe(1);
+      else expect(s.lodIm).toBeNull();
+    }
+    // the LOD is the same group with fewer triangles
+    const tris = (im) => im.geometry.attributes.position.count / 3;
+    const c0 = ps.scooterSlots[0].chunk;
+    expect(tris(c0.loIm)).toBeLessThan(tris(c0.paintIm) * 0.85);
+    // each instance carries its own slot's pose, colours and accessory mask wherever it is packed
+    for (const s of ps.scooterSlots.filter((x) => x.lodIm)) {
+      const im = s.lodIm,
+        m = new THREE.Matrix4();
+      im.getMatrixAt(s.imIdx, m);
+      expect(m.elements[12]).toBeCloseTo(s.x, 5);
+      expect(im.geometry.attributes.iAcc.array[s.imIdx]).toBe(s.mask);
+      expect(im.instanceColor.array[s.imIdx * 3]).toBeCloseTo(s.pc[0], 5);
+    }
+    // the camera moves on: the far end is now near, a pose written while far is kept on the slot
+    const last = ps.scooterSlots.at(-1);
+    ps._writeSlotPose(last, last.x, last.y + 0.3, last.z, new THREE.Quaternion());
+    game.camera.position.set(215, 1.5, 0);
+    ps.update(0.016);
+    expect(last.lodIm.userData.lod).toBe(0);
+    const m = new THREE.Matrix4();
+    last.lodIm.getMatrixAt(last.imIdx, m);
+    expect(m.elements[13]).toBeCloseTo(last.y + 0.3, 5);
+    expect(ps.scooterSlots[0].lodIm).toBeNull();
+  });
+
   it('forwards both scooter() and car() on StreetPuzhong sub() Kit proxy', () => {
     const puzhongPath = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),

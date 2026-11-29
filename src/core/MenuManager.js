@@ -86,6 +86,17 @@ const GFX_ROWS = [
     ],
   },
   {
+    key: 'atlasScale',
+    info: '街上店家招牌與店面的貼圖解析度；越清晰越吃顯示卡記憶體，顯示卡記憶體 3GB 以下建議選標準或省記憶體。',
+    label: '🪧 招牌貼圖',
+    reload: true,
+    opts: [
+      [0.5, '省記憶體'],
+      [0.75, '標準'],
+      [1, '最清晰'],
+    ],
+  },
+  {
     key: 'crowdTier',
     info: '路上行人、車流與停放機車的數量，越多越熱鬧也越吃效能。',
     label: '🚶 人車密度',
@@ -121,6 +132,7 @@ const infoPop = (k) => `<div class="info-pop" data-info-for="${k}" hidden>${INFO
 const GFX_LABEL = {
   materialMode: '材質',
   antialias: '抗鋸齒',
+  atlasScale: '招牌貼圖',
   crowdTier: '人車密度',
   fill: '補建街區',
 };
@@ -576,7 +588,14 @@ export class MenuManager {
       for (const b of seg.querySelectorAll('button'))
         b.onclick = () => {
           const raw = b.dataset.v,
-            v = raw === 'true' ? true : raw === 'false' ? false : /^\d+$/.test(raw) ? +raw : raw;
+            v =
+              raw === 'true'
+                ? true
+                : raw === 'false'
+                  ? false
+                  : /^\d+(\.\d+)?$/.test(raw)
+                    ? +raw
+                    : raw;
           gfxSet({ [seg.dataset.gfx]: v });
         };
     if ($('setDpr')) {

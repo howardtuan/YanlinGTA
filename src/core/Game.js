@@ -379,7 +379,8 @@ class Game {
     this.bootDiag.attachCanvas(r.domElement);
     // canvas textures (src/graphics/GpuMemLifecycle.js): phones store them at texScale, atlas sheets go to the GPU as
     // soon as they are drawn and lose their canvases. Desktops draw the same pixels as before.
-    configureGpuMem(this.perfProfile, r);
+    // shop-row atlas sheets also at most at the quality level's atlasScale (GraphicsConfig, read once at load)
+    configureGpuMem({ ...this.perfProfile, atlasScale: this.gfx.atlasScale }, r);
     // materialMode 'lambert' (low / xlow): walls and ground are Lambert, their textures skip the normal and roughness maps
     setSurfaceDetail(this.gfx.materialMode === 'standard');
     // released canvases cannot be uploaded again after a lost context: start over (the game saves on unload)

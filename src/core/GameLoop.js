@@ -333,8 +333,10 @@ export class GameLoop {
     else if (game.state === 'bench') game.bench.update(dt);
     // title / benchmark: furniture culling and night window glow run too (no gameplay side effects), so the
     // benchmark measures the same scene the player sees
-    if (game.state === 'title' || game.state === 'bench') game.interiors?.updateVisual?.(dt, game);
-    else if (game.state === 'play') {
+    if (game.state === 'title' || game.state === 'bench') {
+      game.interiors?.updateVisual?.(dt, game);
+      game.parkedScooters?.updateVisual(); // parked scooters' distance cull / LOD follow the camera (#471)
+    } else if (game.state === 'play') {
       game._update(dt);
     } else if (game.state === 'ending') {
       game.rig.yaw += dt * 0.1;

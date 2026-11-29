@@ -6,7 +6,7 @@
 //
 //   node tools/run_bench.mjs [--desktop] [--quality=low] [--engine=chrome|webkit]
 //     [--vsync] [--swiftshader] [--no-build|--build] [--pr=<number>] [--no-record]
-//     [--out=tools/e2e/out/bench] [--seed=1337] [--timeout=420] [--sweep] [--sweep-time=10] [--no-toplay]
+//     [--out=tools/e2e/out/bench] [--query=dynres=0] [--seed=1337] [--timeout=420] [--sweep] [--sweep-time=10] [--no-toplay]
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,6 +51,7 @@ if (flag('help') || flag('h')) {
   --cdp=<port>          use a Chrome already running with remote debugging on 127.0.0.1:<port>
                         (e.g. ~/Workspace/scripts/remote-chrome.mjs on another machine); it is not closed
   --serve-host=<host>   serve on 0.0.0.0 and give Chrome http://<host>:<port>/ (for a Chrome on another machine)
+  --query=<a=b&c=d>     extra URL flags for the game page (e.g. dynres=0&litemat=0 for A/B runs of one build)
   --seed=1337           seed for Math.random
   --timeout=420         max seconds to wait for benchmark completion (default: 420)
   --sweep               after the full run, switch live display settings one at a time in the same page
@@ -257,7 +258,8 @@ try {
     });
   }
 
-  const query = mobile ? '?device=mobile' : '?device=desktop';
+  const extra = arg('query', '').replace(/^[?&]+/, '');
+  const query = `${mobile ? '?device=mobile' : '?device=desktop'}${extra ? `&${extra}` : ''}`;
   const tNav = Date.now();
   await runner.navigate(`${srv.url}${query}`);
 

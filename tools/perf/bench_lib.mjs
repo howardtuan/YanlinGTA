@@ -1,12 +1,8 @@
-// Pure helpers for PR performance records, PR body section injection, JSONL persistence,
-// and on-demand cross-PR comparison (supporting mixed Mac M-series + Linux GPU teams).
-// Unit-tested in tests/unit/perf-history.test.js.
+// Pure helpers for formatting run_bench reports and comparing two local bench-report.json snapshots.
+// Unit-tested in tests/unit/bench-metrics.test.js.
 
 export const IOS_CANVAS_BUDGET_MB = 220;
-export const PERF_TAG_PREFIX = '<!-- yanlin-perf:v1 ';
-export const PERF_SECTION_HEADING = '## 效能與運行環境紀錄 (Performance & Hardware)';
 
-const PERF_MARKER_RE = /<!--\s*yanlin-perf:v1\s+(\{[^\n]*?\})\s*-->/;
 const SOFTWARE_GPU_RE = /swiftshader|llvmpipe|software|basic render driver/i;
 
 const r1 = (n) => (Number.isFinite(n) ? Number(n.toFixed(1)) : null);
@@ -55,8 +51,9 @@ export function isSoftwareGpu(raw) {
   return SOFTWARE_GPU_RE.test(String(raw || ''));
 }
 
-/** Build a compact (~550B) yanlin-perf:v1 record from a full run_bench report. */
-export function buildCompactRecord(report, meta = {}) {
+/** Normalize a full run_bench report (or pass through an existing summary) for display and diffing. */
+export function buildSummaryRecord(report, meta = {}) {
+  if (report?.v === 1 && report.hw && report.bench?.seg) return report;
   const o = report.bench?.overall || {};
   const segList = report.bench?.segments || [];
   const seg = {};
@@ -82,11 +79,10 @@ export function buildCompactRecord(report, meta = {}) {
   const rawGpu = report.hardware?.renderer || '';
   return {
     v: 1,
-    pr: meta.pr ?? report.git?.pr ?? null,
     sha: meta.sha ?? report.git?.commit ?? null,
     branch: meta.branch ?? report.git?.branch ?? null,
     at: meta.at ?? report.startedAt ?? new Date().toISOString(),
-    title: meta.title ?? null,
+    title: meta.title ?? report.git?.subject ?? null,
     hw: {
       os: report.hardware?.os || '-',
       cpu: report.hardware?.cpu || '-',
@@ -149,22 +145,6 @@ export function buildCompactRecord(report, meta = {}) {
   };
 }
 
-export function serializePerfTag(record) {
-  return `${PERF_TAG_PREFIX}${JSON.stringify(record)} -->`;
-}
-
-export function extractPerfTag(markdown) {
-  if (!markdown) return null;
-  const m = String(markdown).match(PERF_MARKER_RE);
-  if (!m) return null;
-  try {
-    const parsed = JSON.parse(m[1]);
-    return parsed && parsed.v === 1 ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 const fmt = (v, suffix = '') => (v == null ? '-' : `${v}${suffix}`);
 const fmtK = (v) => (v == null ? '-' : `${Math.round(v / 1000)}k`);
 
@@ -174,8 +154,9 @@ const SEG_LABELS = Object.freeze({
   night: '夜間街道',
 });
 
-/** Render the standardized PR template section (human Markdown tables + hidden yanlin-perf:v1 tag). */
-export function formatPrPerfSection(record) {
+/** Render a concise Markdown summary of a single run_bench result. */
+export function formatBenchMarkdown(reportOrSummary) {
+  const record = buildSummaryRecord(reportOrSummary);
   const hw = record.hw || {};
   const mem = record.mem || {};
   const boot = record.boot || {};
@@ -202,11 +183,6 @@ export function formatPrPerfSection(record) {
   };
 
   const lines = [
-    PERF_SECTION_HEADING,
-    '',
-    '- [ ] 本次變更與地圖／建築／實體／渲染／物理／資產載入無關（純文案、Wiki、文件、測試或純 2D 介面等，略過效能實測）',
-    '- [x] 本次變更涉及效能相關模組，已由 Agent 執行 `npm run bench:iphone` 附上 iPhone 模擬遊戲內 Benchmark 與宿主硬體紀錄',
-    '',
     '### 運行環境與宿主機硬體',
     '',
     '| 項目 | 數值 |',
@@ -218,7 +194,7 @@ export function formatPrPerfSection(record) {
     `| 真實 WebGL GPU | \`${hw.gpu || '-'}\`${gpuWarn} |`,
     `| 模擬裝置與畫質 | \`${hw.profile || '-'} · device=${hw.tier || '-'} · ${hw.q || '-'}\`（${vsyncTxt}） |`,
     '',
-    '### iPhone 記憶體與載入帳本（跨機器通用指標）',
+    '### 記憶體與載入帳本',
     '',
     '| 指標 | 數值 | 備註 |',
     '| :--- | ---: | :--- |',
@@ -265,68 +241,9 @@ export function formatPrPerfSection(record) {
       segRow(SEG_LABELS.air, b.seg?.air),
       segRow(SEG_LABELS.night, b.seg?.night),
     ].filter(Boolean),
-    '',
-    serializePerfTag(record),
   ];
 
   return lines.join('\n');
-}
-
-/** Replace or append the `## 效能與運行環境紀錄` section inside a PR body without touching other sections. */
-export function injectPerfSectionIntoPrBody(prBody, sectionMd) {
-  const cleanSection = sectionMd.trim();
-  const src = String(prBody || '');
-  const headingRe = /^##\s+效能與運行環境紀錄[^\n]*$/m;
-  const match = headingRe.exec(src);
-  if (!match) {
-    const trimmed = src.trimEnd();
-    return trimmed ? `${trimmed}\n\n${cleanSection}\n` : `${cleanSection}\n`;
-  }
-  const start = match.index;
-  const afterHeading = start + match[0].length;
-  const nextHeadingRe = /\n##\s+/g;
-  nextHeadingRe.lastIndex = afterHeading;
-  const next = nextHeadingRe.exec(src);
-  const before = src.slice(0, start).trimEnd();
-  const tail = next ? src.slice(next.index + 1).trimEnd() : '';
-  const parts = [];
-  if (before) parts.push(before);
-  parts.push(cleanSection);
-  if (tail) parts.push(tail);
-  return `${parts.join('\n\n')}\n`;
-}
-
-export function recordIdentityKey(rec) {
-  if (rec.pr != null) return `pr:${rec.pr}`;
-  return `local:${rec.sha || 'unknown'}:${rec.hw?.gpuKey || 'gpu'}:${rec.hw?.profile || 'p'}`;
-}
-
-export function parseJsonl(text) {
-  if (!text) return [];
-  const out = [];
-  for (const line of String(text).split('\n')) {
-    const s = line.trim();
-    if (!s) continue;
-    try {
-      const obj = JSON.parse(s);
-      if (obj && typeof obj === 'object') out.push(obj);
-    } catch {}
-  }
-  return out;
-}
-
-export function upsertRecords(existing, incoming) {
-  const map = new Map();
-  for (const r of existing) map.set(recordIdentityKey(r), r);
-  for (const r of incoming) map.set(recordIdentityKey(r), r);
-  return [...map.values()].sort((a, b) => {
-    if (a.pr != null && b.pr != null && a.pr !== b.pr) return a.pr - b.pr;
-    return String(a.at || '').localeCompare(String(b.at || ''));
-  });
-}
-
-export function serializeJsonl(records) {
-  return records.length ? `${records.map((r) => JSON.stringify(r)).join('\n')}\n` : '';
 }
 
 const getPath = (obj, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -381,10 +298,12 @@ function diffMetric(before, after, def) {
 }
 
 /**
- * Compare two records, separating hardware-independent iPhone workload/memory metrics from
- * hardware-dependent GPU frame-rate/timing metrics.
+ * Compare two bench-report snapshots, separating hardware-independent workload/memory metrics
+ * from hardware-dependent GPU frame-rate/timing metrics.
  */
-export function compareRecords(before, after, { sameGpuBaseline = null } = {}) {
+export function compareBenchReports(beforeReport, afterReport) {
+  const before = buildSummaryRecord(beforeReport);
+  const after = buildSummaryRecord(afterReport);
   const sameGpu =
     Boolean(before?.hw?.gpuKey) &&
     before.hw.gpuKey === after?.hw?.gpuKey &&
@@ -396,25 +315,12 @@ export function compareRecords(before, after, { sameGpuBaseline = null } = {}) {
     before?.hw?.profile !== after?.hw?.profile || before?.hw?.q !== after?.hw?.q;
   const workload = WORKLOAD_METRICS.map((m) => diffMetric(before, after, m)).filter(Boolean);
   const timing = TIMING_METRICS.map((m) => diffMetric(before, after, m)).filter(Boolean);
-  const sameGpuTiming =
-    !sameGpu && sameGpuBaseline
-      ? TIMING_METRICS.map((m) => diffMetric(sameGpuBaseline, after, m)).filter(Boolean)
-      : null;
 
-  return {
-    before,
-    after,
-    sameGpu,
-    profileMismatch,
-    workload,
-    timing,
-    sameGpuBaseline: !sameGpu ? sameGpuBaseline : null,
-    sameGpuTiming,
-  };
+  return { before, after, sameGpu, profileMismatch, workload, timing };
 }
 
 function recLabel(r) {
-  const tag = r.pr != null ? `PR #${r.pr}` : r.sha ? `commit ${r.sha}` : '本機量測';
+  const tag = r.sha ? `commit ${r.sha}` : r.branch || '本機量測';
   return r.title ? `${tag} (${r.title})` : tag;
 }
 
@@ -435,7 +341,7 @@ function fmtDelta(row) {
   return `${badge} ${dTxt} (${sign}${row.pct}%)`;
 }
 
-export function formatComparisonMarkdown(cmp) {
+export function formatBenchComparisonMarkdown(cmp) {
   const { before, after, sameGpu, profileMismatch } = cmp;
   const lines = [
     '### 📊 效能前後對比報告',
@@ -453,7 +359,7 @@ export function formatComparisonMarkdown(cmp) {
 
   lines.push(
     '',
-    '#### 1. iPhone 記憶體與幾何工作量（跨機器通用指標）',
+    '#### 1. 記憶體與幾何工作量（跨機器通用指標）',
     '',
     '| 指標 | Before | After | 變化 (Δ / Δ%) |',
     '| :--- | ---: | ---: | :--- |',
@@ -485,45 +391,7 @@ export function formatComparisonMarkdown(cmp) {
         (r) => `| ${r.label} | \`${fmtVal(r.before, r.unit)}\` | \`${fmtVal(r.after, r.unit)}\` |`
       )
     );
-    if (cmp.sameGpuBaseline && cmp.sameGpuTiming) {
-      lines.push(
-        '',
-        `##### 同款 GPU 歷史對照（對比最近一筆 \`${after.hw?.gpu}\` 紀錄：${recLabel(cmp.sameGpuBaseline)}）`,
-        '',
-        '| 指標 | 同 GPU 前次 | 本次 After | 變化 (Δ / Δ%) |',
-        '| :--- | ---: | ---: | :--- |',
-        ...cmp.sameGpuTiming.map(
-          (r) =>
-            `| ${r.label} | \`${fmtVal(r.before, r.unit)}\` | \`${fmtVal(r.after, r.unit)}\` | ${fmtDelta(r)} |`
-        )
-      );
-    }
   }
 
-  return lines.join('\n');
-}
-
-export function formatTimelineMarkdown(records) {
-  if (!records.length) return '尚無任何效能歷史紀錄。';
-  const lines = [
-    '### 📈 效能歷史演進紀錄',
-    '',
-    '| PR / Commit | 日期 | 標題 | Canvas MB | 貼圖 MB | 空拍 Calls / Tris | 平均 FPS (1%低) | 邏輯 JS | 測試硬體 (GPU) |',
-    '| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |',
-  ];
-  for (const r of records) {
-    const id = r.pr != null ? `#${r.pr}` : r.sha || '-';
-    const date = String(r.at || '').slice(0, 10) || '-';
-    const title = String(r.title || r.branch || '-')
-      .replace(/\|/g, '\\|')
-      .slice(0, 36);
-    const air = r.bench?.seg?.air;
-    const airTxt = air
-      ? `${fmt(air.calls)} / ${fmtK(air.tris)}`
-      : `${fmt(r.bench?.calls)} / ${fmtK(r.bench?.tris)}`;
-    lines.push(
-      `| \`${id}\` | ${date} | ${title} | \`${fmt(r.mem?.canvasMB)}\` | \`${fmt(r.mem?.texMB)}\` | \`${airTxt}\` | \`${fmt(r.bench?.fps)}\` (\`${fmt(r.bench?.low1)}\`) | \`${fmt(r.bench?.logicMs, 'ms')}\` | \`${r.hw?.gpu || '-'}\` |`
-    );
-  }
   return lines.join('\n');
 }

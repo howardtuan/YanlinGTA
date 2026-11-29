@@ -35,6 +35,7 @@
 // 共用亂數：OSM 建物的輪廓 pts 改了，但 b.acPts 留住原本輪廓（平移量相同），src/world/MapBuilder.js 屋頂冷氣的 rnd2 抽取
 // 次數因此不變；名稱、look、parts 都在 src/world/MapBuilder.js 的共用抽取之後才用到（行政大樓新名稱在 STYLE_BY_NAME 也是 white）。
 import * as THREE from 'three';
+import { paintMeshes } from '../Kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundY, Hgrid, H as terrH, addPit } from '../Terrain.js';
 import { canvasTexture } from '../../graphics/GpuMemLifecycle.js';
@@ -880,12 +881,14 @@ class Acc {
     return this.add(m, g);
   }
   finish(group) {
+    const meshes = [];
     for (const [m, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat(m));
       mesh.castShadow = !['paving', 'gravel', 'stone', 'grass', 'sky'].includes(m);
       mesh.receiveShadow = true;
-      group.add(mesh);
+      meshes.push(mesh);
     }
+    for (const mesh of paintMeshes(meshes)) group.add(mesh);
   }
 }
 // 牆面貼字（招牌）：w×h 的平面，面向 (nx,nz)

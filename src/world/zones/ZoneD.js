@@ -28,6 +28,7 @@
 //    西北塔側牆紅色直書「土木工程學系」＋藍色直條（P7）；屋頂冷卻水塔。
 // 沒有影像的面照同棟看得到的面推，特殊構件不編。
 import * as THREE from 'three';
+import { paintMeshes } from '../Kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundY } from '../Terrain.js';
 import { canvasTexture } from '../../graphics/GpuMemLifecycle.js';
@@ -971,12 +972,14 @@ class Acc {
     }
   }
   finish(group) {
+    const meshes = [];
     for (const [m, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat(m));
       mesh.castShadow = m !== 'water';
       mesh.receiveShadow = true;
-      group.add(mesh);
+      meshes.push(mesh);
     }
+    for (const mesh of paintMeshes(meshes)) group.add(mesh);
   }
 }
 // 牆面貼字（招牌）：w×h 的平面，面向 (nx,nz)

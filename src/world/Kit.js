@@ -1169,6 +1169,71 @@ function paintedMat(pk, src) {
   }
   return m;
 }
+// a zone's merged surfaces (src/world/zones/*.js Acc.finish: one mesh per material across the whole zone, about 30 per
+// zone, all in view together): the plain-colour ones go into one vertex-coloured mesh per kind of surface (#470).
+// The same pixels with fewer draws: the colour moves from the material into the vertices, everything else about the
+// material (MeshStandardMaterial, roughness, metalness, sky light, side) and the shadows stay as they were.
+const PAINTED_STD = new Map();
+export function paintMeshes(meshes) {
+  const out = [],
+    kinds = new Map();
+  for (const mesh of meshes) {
+    const geo = mesh.geometry,
+      mt = mesh.material,
+      base = !Array.isArray(mt) && !geo.attributes.color && strictPlainKey(mt);
+    if (!base) {
+      out.push(mesh);
+      continue;
+    }
+    const key = `${base}|${mesh.castShadow}|${mesh.receiveShadow}|${geo.index ? 'i' : 'n'}:${Object.keys(geo.attributes).sort().join(',')}`;
+    if (!kinds.has(key)) kinds.set(key, { base, list: [] });
+    kinds.get(key).list.push(mesh);
+  }
+  for (const { base, list } of kinds.values()) {
+    if (list.length === 1) {
+      out.push(list[0]);
+      continue;
+    }
+    const geos = list.map((mesh) => {
+      const g = mesh.geometry,
+        c = mesh.material.color,
+        n = g.attributes.position.count,
+        a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        a[i * 3] = c.r;
+        a[i * 3 + 1] = c.g;
+        a[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      return g;
+    });
+    const merged = mergeGeometries(geos, false);
+    if (!merged) {
+      for (const g of geos) g.deleteAttribute('color');
+      out.push(...list);
+      continue;
+    }
+    for (const g of geos) g.dispose();
+    let m = PAINTED_STD.get(base);
+    if (!m) {
+      const src = list[0].material;
+      m = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: src.roughness,
+        metalness: src.metalness,
+        envMapIntensity: src.envMapIntensity,
+        side: src.side,
+      });
+      PAINTED_STD.set(base, m);
+    }
+    const mesh = new THREE.Mesh(merged, m);
+    mesh.castShadow = list[0].castShadow;
+    mesh.receiveShadow = list[0].receiveShadow;
+    mesh.name = 'zone:painted';
+    out.push(mesh);
+  }
+  return out;
+}
 // a plain part for Kit.finish (strict): also no glow colour at all, since some buildings raise a material's
 // emissiveIntensity at night from 0 (src/world/zones/ZoneA.js glowMats), and nothing marked dynamic / glow
 function strictPlainKey(m) {
@@ -1346,12 +1411,24 @@ const looseColor = (L) => {
     return `#${new THREE.Color().setRGB(c.getX(0), c.getY(0), c.getZ(0)).getHexString()}`;
   return `#${m.color.getHexString()}`;
 };
+// a row is merged per ROW_CELL m square of the ground (each house goes whole into the square its origin is in):
+// one mesh for a whole street (中北路: 37 萬面 across 1.5 km) was drawn, and cast into the sun's shadow map, from
+// anywhere on the map, since its bounds always touch the view and the ±85 m shadow box. Per square, the camera
+// and the shadow pass skip the parts out of sight (#470). A kind of surface with fewer than ROW_SPLIT_MIN
+// triangles in the whole row stays one mesh: its extra draws would cost more than the triangles they save.
+const ROW_CELL = 128,
+  ROW_SPLIT_MIN = 40000;
+const triCount = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 export function finishRow(scene, kits, shadow = true) {
-  const parts = new Map(); // material key -> geometries in world space
+  const cells = new Map(); // ground square -> material key -> geometries in world space
   const planes = []; // { mesh, matrix }
   const v = new THREE.Vector3();
   for (const k of kits) {
     k.group.updateMatrix();
+    v.setFromMatrixPosition(k.group.matrix);
+    const cell = `${Math.floor(v.x / ROW_CELL)},${Math.floor(v.z / ROW_CELL)}`;
+    if (!cells.has(cell)) cells.set(cell, new Map());
+    const parts = cells.get(cell);
     // a loose box with something else standing on it or rising through it (a stool's seat, a second crate on
     // top, the pillar on its plinth) stays part of the row: knocking the lower piece away would leave the rest in the air
     const pieces = [...k.loose.map((L) => [L.x0, L.x1, L.y0, L.y1, L.z0, L.z1]), ...k.low];
@@ -1419,7 +1496,28 @@ export function finishRow(scene, kits, shadow = true) {
   out.name = 'shopRow';
   // plain colours (most of a row: one material per paint colour) go into one mesh per kind of surface,
   // the colour carried by the vertices; everything else keeps its own material
-  for (const mesh of mergeParts(parts, shadow)) out.add(mesh);
+  const byKind = new Map(); // same material, name and shadow -> its meshes, one per square
+  for (const parts of cells.values())
+    for (const mesh of mergeParts(parts, shadow)) {
+      const key = `${mesh.material.uuid}|${mesh.name}|${mesh.castShadow}`;
+      if (!byKind.has(key)) byKind.set(key, []);
+      byKind.get(key).push(mesh);
+    }
+  for (const list of byKind.values()) {
+    const tris = list.reduce((a, m) => a + triCount(m.geometry), 0);
+    const one =
+      list.length > 1 &&
+      tris < ROW_SPLIT_MIN &&
+      mergeGeometries(
+        list.map((m) => m.geometry),
+        false
+      );
+    if (one) {
+      for (const m of list) m.geometry.dispose();
+      list[0].geometry = one;
+      out.add(list[0]);
+    } else for (const m of list) out.add(m);
+  }
   // planes: group by everything about the material except the texture
   const at = packAtlas(new Set(planes.map((p) => p.mesh.material.map.image)));
   const groups = new Map();

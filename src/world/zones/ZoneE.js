@@ -19,6 +19,7 @@
 //    深色木格窗，入口在東側廣場（玻璃門、「設計學院」招牌、玻璃上 SCHOOL OF DESIGN）；西面單層深棕木牆＋玻璃。
 //    南面沒照片，照白牆推。
 import * as THREE from 'three';
+import { paintMeshes } from '../Kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundY } from '../Terrain.js';
 import { canvasTexture } from '../../graphics/GpuMemLifecycle.js';
@@ -1296,13 +1297,15 @@ class Acc {
     return this.add(m, g);
   }
   finish(group) {
+    const meshes = [];
     for (const [m, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list, false), typeof m === 'string' ? mat(m) : m);
       const see = typeof m === 'string' && (m.startsWith('vine') || m === 'fence');
       mesh.castShadow = !see && m !== 'pave';
       mesh.receiveShadow = true;
-      group.add(mesh);
+      meshes.push(mesh);
     }
+    for (const mesh of paintMeshes(meshes)) group.add(mesh);
   }
 }
 // 擋人的矩形（沿邊 e）。Interiors 的牆高、地面高都是「相對地面」（src/physics/PhysWorld.js 會加牆中點的地面高；

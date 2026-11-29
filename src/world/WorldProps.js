@@ -19,33 +19,45 @@ function coneAssets() {
   return (_coneAssets = { baseGeo, bodyGeo, bandGeo, baseMat, bodyMat, bandMat });
 }
 
-export function createConeMesh() {
-  const A = coneAssets();
-  const grp = new THREE.Group();
-  const base = new THREE.Mesh(A.baseGeo, A.baseMat);
-  const body = new THREE.Mesh(A.bodyGeo, A.bodyMat);
-  const band = new THREE.Mesh(A.bandGeo, A.bandMat);
-  base.castShadow = body.castShadow = true;
-  base.receiveShadow = body.receiveShadow = true;
-  grp.add(base, body, band);
-  grp.matrixAutoUpdate = false;
-  return grp;
-}
-
+// All the cones are three InstancedMeshes (base, body, band: three draw calls, and two in the shadow pass, instead
+// of three and two per cone: up to 117 + 78 a frame on the shop streets, #470), drawn exactly as the separate
+// meshes were. Each cone is an Object3D standing in for its instances, as the crates below: Physics.js moves it and
+// calls its updateMatrix(), which writes the new matrix into the cone's three instances.
 export function spawnWorldCones(scene, physics, cones = []) {
   if (!cones.length) return [];
   const placed = [];
-  const out = [];
   for (const [x, z] of cones) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
     // Skip accidental duplicates at the exact same spot
     if (placed.some(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 < 0.04)) continue;
     placed.push([x, z]);
-    const grp = createConeMesh();
-    const y = surfaceAt(x, z);
-    grp.position.set(x, y, z);
+  }
+  const A = coneAssets();
+  const part = (geo, mat, cast, recv, name) => {
+    const im = new THREE.InstancedMesh(geo, mat, placed.length);
+    im.name = name;
+    im.castShadow = cast;
+    im.receiveShadow = recv;
+    return im;
+  };
+  const ims = [
+    part(A.baseGeo, A.baseMat, true, true, 'worldCones:base'),
+    part(A.bodyGeo, A.bodyMat, true, true, 'worldCones:body'),
+    part(A.bandGeo, A.bandMat, false, false, 'worldCones:band'),
+  ];
+  const out = placed.map(([x, z], i) => {
+    const grp = new THREE.Object3D();
+    grp.position.set(x, surfaceAt(x, z), z);
+    grp.matrixAutoUpdate = false;
+    grp.updateMatrix = function () {
+      this.matrix.compose(this.position, this.quaternion, this.scale);
+      for (const im of ims) {
+        im.setMatrixAt(i, this.matrix);
+        im.instanceMatrix.needsUpdate = true;
+        im.boundingSphere = null; // a cone knocked out of the old bounds stays visible
+      }
+    };
     grp.updateMatrix();
-    scene.add(grp);
     const prop = physics?.ready
       ? physics.addProp(grp, {
           parts: [
@@ -57,8 +69,9 @@ export function spawnWorldCones(scene, physics, cones = []) {
           sound: 'cone',
         })
       : null;
-    out.push({ grp, prop, x, z });
-  }
+    return { grp, prop, x, z };
+  });
+  for (const im of ims) scene.add(im);
   return out;
 }
 

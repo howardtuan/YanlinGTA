@@ -34,6 +34,7 @@
 // 共用亂數：五棟都維持 kind campus；管理、自強、工學、資管的輪廓 pts 不動，商業設計館換輪廓但 b.acPts 留住原輪廓，
 // 分段的建物都設 splitAc，src/world/MapBuilder.js 屋頂冷氣的 rnd2 抽取次數因此不變（落在中庭的冷氣只是不畫）。
 import * as THREE from 'three';
+import { paintMeshes } from '../Kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { H, groundY } from '../Terrain.js';
 import { canvasTexture } from '../../graphics/GpuMemLifecycle.js';
@@ -1136,6 +1137,7 @@ class Acc {
     return this.add(m, g);
   }
   finish(group) {
+    const meshes = [];
     for (const [m, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat(m));
       mesh.castShadow = ![
@@ -1152,8 +1154,9 @@ class Acc {
         'stairGlass',
       ].includes(m);
       mesh.receiveShadow = true;
-      group.add(mesh);
+      meshes.push(mesh);
     }
+    for (const mesh of paintMeshes(meshes)) group.add(mesh);
   }
 }
 function sign(group, tex, w, h, x, y, z, nx, nz, emissive = 0.1, metal = 0.3) {

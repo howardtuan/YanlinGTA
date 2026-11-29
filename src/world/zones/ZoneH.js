@@ -24,6 +24,7 @@
 //  - 仁愛樓、和平樓（synthetic 新增）：舊教職員宿舍區樹林裡僅存的兩棟（Google 衛星 2026 標名、正射 2024 量輪廓）。
 // 沒有影像的面照同棟看得到的面推，入口、招牌等特殊構件不編。
 import * as THREE from 'three';
+import { paintMeshes } from '../Kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundY } from '../Terrain.js';
 import { canvasTexture } from '../../graphics/GpuMemLifecycle.js';
@@ -836,12 +837,14 @@ class Acc {
     return this.add(m, g);
   }
   finish(group) {
+    const meshes = [];
     for (const [m, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat(m));
       mesh.castShadow = m !== 'canopyGlass';
       mesh.receiveShadow = true;
-      group.add(mesh);
+      meshes.push(mesh);
     }
+    for (const mesh of paintMeshes(meshes)) group.add(mesh);
   }
 }
 // 牆面貼字（招牌）：w×h 的平面，面向 (nx,nz)

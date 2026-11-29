@@ -23,13 +23,24 @@ describe('WorldProps — dynamic world traffic cones', () => {
     ]);
 
     expect(cones.length).toBe(2);
-    expect(scene.children.length).toBe(2);
+    // three InstancedMeshes (base, body, band) hold every cone: three draw calls however many cones there are
+    expect(scene.children.length).toBe(3);
+    expect(scene.children.every((o) => o.isInstancedMesh && o.count === 2)).toBe(true);
     expect(physics.addProp).toHaveBeenCalledTimes(2);
     expect(added[0].opt.sound).toBe('cone');
     expect(added[0].opt.parts).toHaveLength(2);
-    // Geometry & materials are shared across all cones
-    expect(cones[0].grp.children[1].geometry).toBe(cones[1].grp.children[1].geometry);
-    expect(cones[0].grp.children[1].material).toBe(cones[1].grp.children[1].material);
+    // each cone's pose is its instance matrix in all three meshes; moving it (as Physics.js does) moves them
+    const m = new THREE.Matrix4();
+    const body = scene.children.find((o) => o.name === 'worldCones:body');
+    body.getMatrixAt(1, m);
+    expect(new THREE.Vector3().setFromMatrixPosition(m).x).toBeCloseTo(-193.6);
+    cones[1].grp.position.x += 2;
+    cones[1].grp.updateMatrix();
+    for (const im of scene.children) {
+      im.getMatrixAt(1, m);
+      expect(new THREE.Vector3().setFromMatrixPosition(m).x).toBeCloseTo(-191.6);
+    }
+    expect(scene.children.find((o) => o.name === 'worldCones:band').castShadow).toBe(false);
   });
 
   it('still places visual cones gracefully when physics is disabled', () => {
@@ -37,6 +48,6 @@ describe('WorldProps — dynamic world traffic cones', () => {
     const cones = spawnWorldCones(scene, { ready: false }, [[-190.4, 93.2]]);
     expect(cones.length).toBe(1);
     expect(cones[0].prop).toBeNull();
-    expect(scene.children.length).toBe(1);
+    expect(scene.children.length).toBe(3);
   });
 });

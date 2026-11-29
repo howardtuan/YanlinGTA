@@ -26,6 +26,9 @@
  * RELOAD settings are read once while the world is built (the menu says 須重啟遊戲):
  *   materialMode 'lambert' (walls / ground MeshLambertMaterial, no normal / roughness maps) | 'standard' (PBR)
  *   antialias    WebGL context MSAA
+ *   atlasScale   shop-row sign / shopfront atlas sheets are stored at this scale of their full size (1 / 0.75 / 0.5):
+ *                the 15 merged 街屋 rows are ~72 % of a desktop's texture memory (1.4 of 1.95 GB at 1); 0.75 holds
+ *                them at 56 % of that. The device caps it further (PerfProfile atlasMaxW: phones 0.375).
  *   crowdTier    'xlow' .. 'ultra': people, traffic, skyline, parked-vehicle and world density (CROWD_SPEC)
  *   fill         補建街區 (synthetic blocks from tools/block_survey.json) on / off
  *
@@ -58,6 +61,7 @@ export const PRESETS = Object.freeze({
     interiorCullDist: 30,
     materialMode: 'lambert',
     antialias: false,
+    atlasScale: 0.75,
     crowdTier: 'xlow',
     fill: true,
   }),
@@ -76,6 +80,7 @@ export const PRESETS = Object.freeze({
     interiorCullDist: 45,
     materialMode: 'lambert',
     antialias: false,
+    atlasScale: 0.75,
     crowdTier: 'low',
     fill: true,
   }),
@@ -94,6 +99,7 @@ export const PRESETS = Object.freeze({
     interiorCullDist: 70,
     materialMode: 'standard',
     antialias: false,
+    atlasScale: 0.75,
     crowdTier: 'medium',
     fill: true,
   }),
@@ -112,6 +118,7 @@ export const PRESETS = Object.freeze({
     interiorCullDist: 100,
     materialMode: 'standard',
     antialias: true,
+    atlasScale: 1,
     crowdTier: 'high',
     fill: true,
   }),
@@ -130,6 +137,7 @@ export const PRESETS = Object.freeze({
     interiorCullDist: 150,
     materialMode: 'standard',
     antialias: true,
+    atlasScale: 1,
     crowdTier: 'ultra',
     fill: true,
   }),
@@ -139,7 +147,9 @@ export const PRESETS = Object.freeze({
  * What each crowd / world density tier builds (read once while the world is built):
  *   skyline     distant backdrop buildings          traffic / peds  cars and pedestrians on the streets
  *   festive     max 過年 lanterns and couplets       pudding         布丁 students at the 聖誕 party
- *   parkedDist  parked scooter chunks drawn within this distance (m)
+ *   parkedDist  parked vehicles drawn within this distance (m): car chunks, scooters one by one
+ *   parkedLod   parked scooters nearer than this (m) are the full model, further out their distant LOD
+ *               (ScooterVariants loPart, ~30 % fewer triangles); high / ultra never switch (#471)
  *   world       MapBuilder density ('low' | 'medium' | 'high': tree / prop counts, shadow casters, texture sizes)
  *   lean        lighter 補建 rows, no distant synthetic LOD blocks, fewer shadow casters (railway, trains, lamps)
  */
@@ -151,6 +161,7 @@ export const CROWD_SPEC = Object.freeze({
     festive: 200,
     pudding: 8,
     parkedDist: 115,
+    parkedLod: 35,
     world: 'low',
     lean: true,
   }),
@@ -161,6 +172,7 @@ export const CROWD_SPEC = Object.freeze({
     festive: 500,
     pudding: 12,
     parkedDist: 115,
+    parkedLod: 40,
     world: 'low',
     lean: true,
   }),
@@ -171,6 +183,7 @@ export const CROWD_SPEC = Object.freeze({
     festive: Infinity,
     pudding: Infinity,
     parkedDist: 260,
+    parkedLod: 50,
     world: 'medium',
     lean: false,
   }),
@@ -181,6 +194,7 @@ export const CROWD_SPEC = Object.freeze({
     festive: Infinity,
     pudding: Infinity,
     parkedDist: 260,
+    parkedLod: Infinity,
     world: 'high',
     lean: false,
   }),
@@ -191,6 +205,7 @@ export const CROWD_SPEC = Object.freeze({
     festive: Infinity,
     pudding: Infinity,
     parkedDist: 260,
+    parkedLod: Infinity,
     world: 'high',
     lean: false,
   }),
@@ -212,6 +227,7 @@ export const SPEC = Object.freeze({
   interiorCullDist: { live: true, range: [10, 300] },
   materialMode: { live: false, values: ['lambert', 'standard'] },
   antialias: { live: false, bool: true },
+  atlasScale: { live: false, values: [0.5, 0.75, 1] },
   crowdTier: { live: false, values: QUALITY },
   fill: { live: false, bool: true },
 });
@@ -258,7 +274,7 @@ const BOOL = {
 
 /**
  * URL experiment flags: ?dpr= ?shadows= ?ibl= ?postfx= ?lamps= ?mat= (plus ?aa= ?view= ?fog= ?shadowrate=1|2
- * ?fill=0|1 ?dynres=0|1).
+ * ?fill=0|1 ?dynres=0|1 ?atlas=0.5|0.75|1).
  * ?ibl=0|off|hemi -> hemi, ?ibl=1|on|pmrem -> pmrem; ?postfx=off|quarter|bloom-quarter|half|msaa|bloom-half-msaa;
  * ?mat=lambert|standard (also lite / pbr); ?shadows=off|low|medium|high (also 0 / 1 = off / medium).
  */
@@ -294,6 +310,7 @@ export function parseUrlFlags(search = '') {
   if (g('shadowrate') !== undefined) raw.shadowRate = g('shadowrate');
   const fill = g('fill');
   if (fill !== undefined && fill in BOOL) raw.fill = BOOL[fill];
+  if (g('atlas') !== undefined) raw.atlasScale = g('atlas');
   const dyn = g('dynres');
   if (dyn !== undefined && dyn in BOOL) raw.dynRes = BOOL[dyn];
   return cleanPatch(raw);

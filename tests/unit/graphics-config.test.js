@@ -86,6 +86,8 @@ describe('GraphicsConfig presets', () => {
     expect(QUALITY.map((q) => PRESETS[q].far)).toEqual([500, 800, 1400, 2000, 2600]);
     expect(QUALITY.map((q) => PRESETS[q].interiorCullDist)).toEqual([30, 45, 70, 100, 150]);
     expect(QUALITY.map((q) => PRESETS[q].antialias)).toEqual([false, false, false, true, true]);
+    // shop-row atlas sheets: 高 / 極致 full size, 中 and below 0.75 (#471: 1.4 GB of 1.95 GB at 1)
+    expect(QUALITY.map((q) => PRESETS[q].atlasScale)).toEqual([0.75, 0.75, 0.75, 1, 1]);
     expect(QUALITY.map((q) => PRESETS[q].crowdTier)).toEqual(QUALITY);
     expect(QUALITY.every((q) => PRESETS[q].fill === true)).toBe(true);
   });
@@ -96,7 +98,15 @@ describe('GraphicsConfig presets', () => {
     for (let i = 1; i < QUALITY.length; i++) {
       const a = CROWD_SPEC[QUALITY[i - 1]],
         b = CROWD_SPEC[QUALITY[i]];
-      for (const k of ['skyline', 'traffic', 'peds', 'festive', 'pudding', 'parkedDist'])
+      for (const k of [
+        'skyline',
+        'traffic',
+        'peds',
+        'festive',
+        'pudding',
+        'parkedDist',
+        'parkedLod',
+      ])
         expect(b[k], k).toBeGreaterThanOrEqual(a[k]);
       expect(W.indexOf(b.world)).toBeGreaterThanOrEqual(W.indexOf(a.world));
       expect(Number(!b.lean)).toBeGreaterThanOrEqual(Number(!a.lean));
@@ -114,7 +124,7 @@ describe('GraphicsConfig presets', () => {
       expect.arrayContaining(['dprCap', 'shadows', 'envLight', 'postFx', 'nightLamps'])
     );
     expect(LIVE_KEYS).toEqual(expect.arrayContaining(['shadowRate', 'interiorCullDist']));
-    expect(RELOAD_KEYS).toEqual(['materialMode', 'antialias', 'crowdTier', 'fill']);
+    expect(RELOAD_KEYS).toEqual(['materialMode', 'antialias', 'atlasScale', 'crowdTier', 'fill']);
     expect(LIVE_KEYS.some((k) => RELOAD_KEYS.includes(k))).toBe(false);
   });
 });
@@ -203,6 +213,8 @@ describe('parseUrlFlags', () => {
       dynRes: true,
     });
     expect(parseUrlFlags('?shadowrate=3&fill=maybe')).toEqual({});
+    expect(parseUrlFlags('?atlas=0.5')).toEqual({ atlasScale: 0.5 });
+    expect(parseUrlFlags('?atlas=0.6')).toEqual({});
     expect(parseUrlFlags('?dpr=nope&lamps=99')).toEqual({ nightLamps: 8 });
   });
 });

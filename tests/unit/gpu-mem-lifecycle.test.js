@@ -59,6 +59,19 @@ describe('GpuMemLifecycle：手機縮圖、上傳後釋放畫布', () => {
     expect(configureGpuMem(flagged).texScale).toBe(0.6);
   });
 
+  it("the quality level's atlasScale caps the shop-row atlas sheets only (GraphicsConfig, #471)", () => {
+    // desktop 中 and below: sheets stored at 0.75 (1536 x 3072 for a full 2048 x 4096 one), canvases untouched
+    expect(configureGpuMem(profile('desktop', { atlasScale: 0.75 }))).toMatchObject({
+      texScale: 1,
+      atlasScale: 0.75,
+      atlasMaxH: 4096,
+    });
+    expect(configureGpuMem(profile('desktop', { atlasScale: 0.5 })).atlasScale).toBe(0.5);
+    // 高 / 極致 keep full-size sheets; phones stay at their own lower device cap
+    expect(configureGpuMem(profile('desktop', { atlasScale: 1 })).atlasScale).toBe(1);
+    expect(configureGpuMem(profile('mobile', { atlasScale: 0.75 })).atlasScale).toBe(0.375);
+  });
+
   it('a scaled canvas keeps the size it is drawn at, and the drawing is scaled to fit', () => {
     const ctx = fakeContext();
     configureGpuMem(profile('mobile'));

@@ -22,13 +22,14 @@ const floorPow2 = (v) => 2 ** Math.floor(Math.log2(Math.max(16, v)));
 
 // called once by src/core/Game.js after the renderer exists and before the world builds: every device stores its
 // canvas textures at PerfProfile's texScale (desktop 1, mobile 0.5, safe mode 0.375,
-// or ?texscale=) and its atlas sheets within atlasMaxW x atlasMaxH (docs/guide/architecture.md)
+// or ?texscale=) and its atlas sheets within atlasMaxW x atlasMaxH, at most at the quality level's atlasScale
+// (GraphicsConfig: high / ultra 1, the levels below 0.75; src/core/Game.js passes it in) (docs/guide/architecture.md)
 export function configureGpuMem(profile = {}, renderer = null) {
   const s = clampScale(profile.texScale ?? 1);
   const maxW = profile.atlasMaxW || 2048,
     maxH = profile.atlasMaxH || 4096;
   S.texScale = s;
-  S.atlasScale = Math.min(s, maxW / 2048);
+  S.atlasScale = Math.min(s, maxW / 2048, clampScale(profile.atlasScale ?? 1));
   S.atlasMaxH = Math.min(4096, floorPow2(maxH / S.atlasScale));
   S.anisotropy = Math.max(1, Math.round(profile.anisotropy || 4));
   S.renderer = renderer;

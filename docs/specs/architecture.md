@@ -132,10 +132,11 @@ flowchart TD
 | `interiorCullDist` | 即時 | 室內家具剔除距離（m） | `30` / `45` / `70` / `100` / `150` |
 | `materialMode` | 須重啟遊戲 | `lambert`（外牆地面 Lambert、不產生法線／粗糙度貼圖）｜`standard` | `lambert` / `lambert` / `standard` / `standard` / `standard` |
 | `antialias` | 須重啟遊戲 | WebGL 原生 MSAA | `false` / `false` / `false` / `true` / `true` |
+| `atlasScale` | 須重啟遊戲 | 街屋招牌／店面圖集存放比例（`0.5`｜`0.75`｜`1`，`?atlas=`；選單「🪧 招牌貼圖」）。再受裝置 `atlasMaxW` 上限限制（手機 `0.375`）。桌機 `1` 時 15 排街屋圖集約 1,405 MB，`0.75` 約 791 MB，1080p 近距離看不出差別（#471） | `0.75` / `0.75` / `0.75` / `1` / `1` |
 | `crowdTier` | 須重啟遊戲 | 人車與世界密度檔（查 `CROWD_SPEC`） | `xlow` / `low` / `medium` / `high` / `ultra` |
 | `fill` | 須重啟遊戲 | 補建街區（`tools/block_survey.json` 依街景／衛星補上的示意建物與地面） | 全部 `true` |
 
-- **`CROWD_SPEC[crowdTier]`**：宣告每一檔的天際線建物數（`skyline` 40 / 70 / 180…）、車流數（`traffic` 8 / 14 / 26…）、路人數（`peds` 10 / 18 / 32…）、過年裝飾上限（`festive`）、聖誕布丁人數（`pudding`）、停放機車繪製距離（`parkedDist` 115 / 115 / 260…）、`MapBuilder` 世界密度（`world`：`low` / `low` / `medium` / `high` / `high`）與 `lean`（較輕的補建街區、不建遠景補建 LOD、鐵道／火車／路燈較少投影）。數值逐檔不減少。
+- **`CROWD_SPEC[crowdTier]`**：宣告每一檔的天際線建物數（`skyline` 40 / 70 / 180…）、車流數（`traffic` 8 / 14 / 26…）、路人數（`peds` 10 / 18 / 32…）、過年裝飾上限（`festive`）、聖誕布丁人數（`pudding`）、停放車繪製距離（`parkedDist` 115 / 115 / 260…，機車逐台依相機距離判斷）、停放機車換遠距簡化模型的距離（`parkedLod` 35 / 40 / 50 / 不換 / 不換，#471）、`MapBuilder` 世界密度（`world`：`low` / `low` / `medium` / `high` / `high`）與 `lean`（較輕的補建街區、不建遠景補建 LOD、鐵道／火車／路燈較少投影）。數值逐檔不減少。
 - **引擎直讀 `game.gfx`（#462）**：所有渲染與建置模組只讀解析後的原子值，沒有任何轉譯層。`PostFX.setQuality(gfx.postFx)`、`SkySystem.setShadowQuality(gfx.shadows)`（`off` / `low` 1024、`medium` 2048、`high` 4096）、`SkySystem.setEnvMode(gfx.envLight)`；太陽陰影 `gfx.shadowRate === 2` 隔幀更新（`shadowMap.autoUpdate` 由 `applyDisplay()` 即時切換）；植栽視距 `700 × gfx.viewScale`、室內家具剔除 `gfx.interiorCullDist`（`Kit.cullFurniture`）；`Game.init` 以 `game.crowdSpec = CROWD_SPEC[gfx.crowdTier]` 決定天際線、車流、路人、過年裝飾、布丁人數、停放機車視距、`MapBuilder` 密度與 `lean` 輕量分支，補建街區過濾讀 `gfx.fill`；`GpuMemLifecycle` 的畫布貼圖異向過濾讀 `PerfProfile.anisotropy`；277 麻將牌桌像素比以 `game.gameLoop.pixelRatio()` 為基準最多細 1.5 倍。
 - **解析優先序**（`resolveGraphics`）：`畫質檔位預設 < 玩家自訂細項（settings.gfx）< URL 旗標`（沒有 safeMode 鉗制：玩家選的細部設定一定生效）。
 - **URL 實驗參數**：`?dpr=`、`?shadows=`（`off|low|medium|high`，`0/1`）、`?shadowrate=1|2`、`?ibl=`（`hemi|pmrem`，`0/1`）、`?postfx=`（`off|quarter|half`）、`?lamps=`、`?mat=`（`lambert|standard`）、`?fill=0|1`、`?dynres=0|1`，另有 `?aa=`、`?view=`、`?fog=`。

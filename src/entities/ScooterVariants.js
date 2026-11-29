@@ -984,27 +984,90 @@ GROUPS.forEach((g, gi) =>
 export const instancedGroupOf = (type) => GROUP_OF[type];
 export const instanceMask = (type, acc) => acc | MEMBER_OF[type];
 
-const INST_GEO = [];
+// Distant LOD (ParkedScooters draws it beyond CROWD_SPEC parkedLod, 50 m on 中): every part smaller than LO_MIN is
+// left out (mirror stalks, bolts, grips, plate: under a pixel there) and the rest is vertex-clustered on an LO_CELL
+// grid (the vertices of a cell meet at their average, triangles that collapse are dropped). Colours, paint slots and
+// accessory bits stay per vertex, so a far scooter keeps its silhouette, livery and boxes.
+const LO_MIN = 0.07,
+  LO_CELL = 0.08;
+const _bb = new THREE.Box3();
+function loPart(g) {
+  const pos = g.attributes.position,
+    nrm = g.attributes.normal,
+    n = pos.count;
+  _bb.setFromBufferAttribute(pos);
+  const sx = _bb.max.x - _bb.min.x,
+    sy = _bb.max.y - _bb.min.y,
+    sz = _bb.max.z - _bb.min.z;
+  if (Math.max(sx, sy, sz) < LO_MIN) return null;
+  if (n <= 36) return g; // a box: nothing to cluster
+  const id = new Int32Array(n),
+    cells = new Map(),
+    sum = [];
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const k = `${Math.floor(x / LO_CELL)},${Math.floor(y / LO_CELL)},${Math.floor(z / LO_CELL)}`;
+    let c = cells.get(k);
+    if (c === undefined) {
+      c = sum.length / 4;
+      cells.set(k, c);
+      sum.push(0, 0, 0, 0);
+    }
+    sum[c * 4] += x;
+    sum[c * 4 + 1] += y;
+    sum[c * 4 + 2] += z;
+    sum[c * 4 + 3]++;
+    id[i] = c;
+  }
+  const P = [],
+    N = [];
+  for (let t = 0; t < n; t += 3) {
+    const a = id[t],
+      b = id[t + 1],
+      c = id[t + 2];
+    if (a === b || b === c || a === c) continue;
+    for (let j = 0; j < 3; j++) {
+      const v = id[t + j],
+        w = sum[v * 4 + 3];
+      P.push(sum[v * 4] / w, sum[v * 4 + 1] / w, sum[v * 4 + 2] / w);
+      N.push(nrm.getX(t + j), nrm.getY(t + j), nrm.getZ(t + j));
+    }
+  }
+  if (!P.length) return null;
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  return o;
+}
+
+const INST_GEO = [[], []];
 // one merged geometry per group for the InstancedMesh (needs `iAcc`, `iColor2`, `iColor3` InstancedBufferAttributes
-// per mesh; the main colour is the instanceColor)
-export function getVariantInstancedAssets(group) {
-  if (INST_GEO[group]) return INST_GEO[group];
+// per mesh; the main colour is the instanceColor); lo: the distant LOD of the same group (loPart)
+export function getVariantInstancedAssets(group, lo = false) {
+  const cache = INST_GEO[lo ? 1 : 0];
+  if (cache[group]) return cache[group];
   const list = [];
+  const add = (g, hex, slot, bit) => {
+    const p = lo ? loPart(g) : g;
+    if (p) list.push(colorize(p, hex, slot, bit));
+  };
   for (const type of GROUPS[group]) {
     const d = typeParts(type),
       mb = MEMBER_OF[type];
-    for (const [g, slot] of d.paint) list.push(colorize(g, '#ffffff', slot, mb));
-    for (const [g, hex] of d.trim) list.push(colorize(g, hex, 0, mb));
+    for (const [g, slot] of d.paint) add(g, '#ffffff', slot, mb);
+    for (const [g, hex] of d.trim) add(g, hex, 0, mb);
     if (d.wheels)
       for (const z of [d.wheels.f, d.wheels.r])
         for (const [g, hex] of d.wheels.parts)
-          list.push(colorize(g.clone().translate(0, d.wheels.R, z), hex, 0, mb));
-    for (const [g, hex, bit] of d.acc) list.push(colorize(g, hex, 0, bit | mb));
+          add(g.clone().translate(0, d.wheels.R, z), hex, 0, mb);
+    for (const [g, hex, bit] of d.acc) add(g, hex, 0, bit | mb);
   }
   const geo = mergeGeometries(list);
   geo.computeBoundingSphere();
-  INST_GEO[group] = { geo, mat: instancedMaterial() };
-  return INST_GEO[group];
+  cache[group] = { geo, mat: instancedMaterial() };
+  return cache[group];
 }
 
 // ------------------------------------------------------------------ ordinary meshes (debris / ridden)

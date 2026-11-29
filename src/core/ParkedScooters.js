@@ -4,8 +4,9 @@
 //   3D models as the drivable Vehicles (Scooters.js buildScooter + Vehicles.js buildCar) so mounting
 //   never swaps the look.
 // - Scooters come in seven body types with accessories (src/entities/ScooterVariants.js, picked from a hash of
-//   the slot position): one InstancedMesh per (240 m chunk, type group), paint + trim in one draw; cars draw paint +
-//   trim per 120 m chunk.
+//   the slot position): two InstancedMeshes per (240 m chunk, type group), the full model and its distant LOD,
+//   paint + trim in one draw; each scooter is packed into one of them (or neither beyond parkedDist) by its distance
+//   from the camera (updateVisual). Cars draw paint + trim per 120 m chunk.
 // - Provides lightweight spatial-grid foot collision & vehicle collision (blocking slow creep, solid bounce
 //   against heavy parked cars, Rapier physics.knock + domino chain knocks for scooters & hard car hits,
 //   baking final fallen/resting pose back into the InstancedMeshes with zero permanent draw-call growth).
@@ -147,6 +148,7 @@ export class ParkedScooters {
     this.chunks = [];
     this._moverSlots = new Set();
     this._visX = 1e9;
+    this._visY = 1e9;
     this._visZ = 1e9;
     this._build();
     // domino contacts are checked after every physics step, not once a frame: at 30 fps (two steps a frame) a
@@ -288,7 +290,9 @@ export class ParkedScooters {
   }
 
   // scooters: bucket by (SCOOTER_CHUNK, body type group); each mesh carries paint + trim + accessories in one
-  // geometry, the per-instance iAcc bitmask showing only that slot's accessories
+  // geometry, the per-instance iAcc bitmask showing only that slot's accessories. Each bucket has two meshes, the
+  // full model (paintIm) and its distant LOD (loIm, ScooterVariants loPart): updateVisual() packs every slot of the
+  // bucket into one of them by its distance from the camera, or into neither beyond parkedDist (#471)
   _buildScooterInstanced(list) {
     const buckets = new Map();
     for (const s of list) {
@@ -299,29 +303,24 @@ export class ParkedScooters {
     }
     let first = null;
     for (const items of buckets.values()) {
-      const { geo, mat } = getVariantInstancedAssets(instancedGroupOf(items[0].type));
-      const im = new THREE.InstancedMesh(geo, mat, items.length);
-      const acc = new Float32Array(items.length),
-        col2 = new Float32Array(items.length * 3),
-        col3 = new Float32Array(items.length * 3);
+      const group = instancedGroupOf(items[0].type),
+        n = items.length;
       let minX = Infinity,
         maxX = -Infinity,
         minY = Infinity,
         maxY = -Infinity,
         minZ = Infinity,
         maxZ = -Infinity;
-      for (let i = 0; i < items.length; i++) {
-        const s = items[i];
-        s.imIdx = i;
-        acc[i] = instanceMask(s.type, s.acc);
+      for (const s of items) {
+        // the slot's own copy of what its instance shows: the pose (written by _setSlotMatrix) and its colours / mask
         _E.set(0, s.yaw, s.tilt, 'YXZ');
         _Q.setFromEuler(_E);
         _P.set(s.x, s.y, s.z);
-        _M.compose(_P, _Q, _S);
-        im.setMatrixAt(i, _M);
-        im.setColorAt(i, _C.set(s.colors[0]));
-        _C.set(s.colors[1]).toArray(col2, i * 3);
-        _C.set(s.colors[2]).toArray(col3, i * 3);
+        s.mtx = _M.compose(_P, _Q, _S).toArray(new Float32Array(16));
+        s.pc = new Float32Array(9);
+        for (let k = 0; k < 3; k++) _C.set(s.colors[k]).toArray(s.pc, k * 3);
+        s.mask = instanceMask(s.type, s.acc);
+        s.lodIm = null;
         minX = Math.min(minX, s.x);
         maxX = Math.max(maxX, s.x);
         minY = Math.min(minY, s.y);
@@ -329,36 +328,115 @@ export class ParkedScooters {
         minZ = Math.min(minZ, s.z);
         maxZ = Math.max(maxZ, s.z);
       }
-      // a geometry attribute on the per-mesh geometry would be shared by every mesh of this type, so each
-      // mesh gets a shallow geometry copy that shares the vertex buffers and adds its own iAcc
-      const g = new THREE.BufferGeometry();
-      for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]);
-      g.setAttribute('iAcc', new THREE.InstancedBufferAttribute(acc, 1));
-      g.setAttribute('iColor2', new THREE.InstancedBufferAttribute(col2, 3));
-      g.setAttribute('iColor3', new THREE.InstancedBufferAttribute(col3, 3));
-      g.boundingSphere = geo.boundingSphere;
-      im.geometry = g;
-      im.userData.group = instancedGroupOf(items[0].type);
+      const mk = (lo) => {
+        const { geo, mat } = getVariantInstancedAssets(group, lo);
+        const im = new THREE.InstancedMesh(geo, mat, n);
+        // a geometry attribute on the per-mesh geometry would be shared by every mesh of this type, so each
+        // mesh gets a shallow geometry copy that shares the vertex buffers and adds its own iAcc / colours
+        const g = new THREE.BufferGeometry();
+        for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]);
+        g.setAttribute('iAcc', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
+        g.setAttribute('iColor2', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3));
+        g.setAttribute('iColor3', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3));
+        g.boundingSphere = geo.boundingSphere;
+        im.geometry = g;
+        im.setColorAt(0, _C.set(1, 1, 1)); // creates instanceColor
+        im.count = 0;
+        im.visible = false;
+        im.userData.group = group;
+        im.userData.lod = lo ? 1 : 0;
+        im.castShadow = false;
+        im.receiveShadow = true;
+        im.frustumCulled = true;
+        im.boundingSphere = new THREE.Sphere();
+        this.game.scene?.add(im);
+        return im;
+      };
       const midX = (minX + maxX) * 0.5,
         midZ = (minZ + maxZ) * 0.5;
       const radius =
         Math.hypot((maxX - minX) * 0.5, (maxY - minY) * 0.5 + 1.2, (maxZ - minZ) * 0.5) + 4;
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.castShadow = false;
-      im.receiveShadow = true;
-      im.frustumCulled = true;
-      im.boundingSphere = new THREE.Sphere(
-        new THREE.Vector3(midX, (minY + maxY) * 0.5 + 0.9, midZ),
-        radius
-      );
-      this.game.scene?.add(im);
-      const chunk = { paintIm: im, trimIm: null, midX, midZ, radius };
+      const chunk = { paintIm: mk(false), loIm: mk(true), trimIm: null, items, midX, midZ, radius };
+      chunk.lodKey = '';
       for (const s of items) s.chunk = chunk;
       this.chunks.push(chunk);
-      if (!first) first = im;
+      if (!first) first = chunk.paintIm;
     }
     return first;
+  }
+
+  // a scooter bucket's slots into its full / LOD mesh by their distance from (cx, cy, cz): nearer than lodD the full
+  // model, nearer than maxD the LOD, else none. Skipped when the split has not changed since last time.
+  _repack(ch, cx, cy, cz, lodD2, maxD2) {
+    let nN = 0,
+      nF = 0,
+      hN = 0,
+      hF = 0;
+    for (const s of ch.items) {
+      const d2 = (s.x - cx) ** 2 + (s.y - cy) ** 2 + (s.z - cz) ** 2;
+      if (d2 < lodD2) {
+        s._lod = 0;
+        nN++;
+        hN = (Math.imul(hN, 31) + s.idx) | 0;
+      } else if (d2 < maxD2) {
+        s._lod = 1;
+        nF++;
+        hF = (Math.imul(hF, 31) + s.idx) | 0;
+      } else s._lod = 2;
+    }
+    const key = `${nN},${hN},${nF},${hF}`;
+    if (key === ch.lodKey) return;
+    ch.lodKey = key;
+    this._fill(ch.paintIm, ch.items, 0);
+    this._fill(ch.loIm, ch.items, 1);
+    for (const s of ch.items) if (s._lod === 2) s.lodIm = null;
+  }
+
+  _fill(im, items, lod) {
+    const g = im.geometry,
+      M = im.instanceMatrix.array,
+      C = im.instanceColor.array,
+      C2 = g.attributes.iColor2.array,
+      C3 = g.attributes.iColor3.array,
+      A = g.attributes.iAcc.array;
+    let i = 0,
+      minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
+    for (const s of items) {
+      if (s._lod !== lod) continue;
+      M.set(s.mtx, i * 16);
+      C.set(s.pc.subarray(0, 3), i * 3);
+      C2.set(s.pc.subarray(3, 6), i * 3);
+      C3.set(s.pc.subarray(6, 9), i * 3);
+      A[i] = s.mask;
+      s.lodIm = im;
+      s.imIdx = i++;
+      minX = Math.min(minX, s.x);
+      maxX = Math.max(maxX, s.x);
+      minY = Math.min(minY, s.y);
+      maxY = Math.max(maxY, s.y);
+      minZ = Math.min(minZ, s.z);
+      maxZ = Math.max(maxZ, s.z);
+    }
+    im.count = i;
+    im.visible = i > 0;
+    if (!i) return;
+    im.instanceMatrix.needsUpdate = true;
+    im.instanceColor.needsUpdate = true;
+    g.attributes.iColor2.needsUpdate = true;
+    g.attributes.iColor3.needsUpdate = true;
+    g.attributes.iAcc.needsUpdate = true;
+    im.boundingSphere.center.set(
+      (minX + maxX) * 0.5,
+      (minY + maxY) * 0.5 + 0.9,
+      (minZ + maxZ) * 0.5
+    );
+    im.boundingSphere.radius =
+      Math.hypot((maxX - minX) * 0.5, (maxY - minY) * 0.5 + 1.2, (maxZ - minZ) * 0.5) + 4;
   }
 
   _build() {
@@ -479,22 +557,61 @@ export class ParkedScooters {
         this.carAssets
       );
     }
-    const p0 = g.player?.worldPos?.() || g.player?.pos || { x: 0, z: 0 };
-    this._updateVisibility(p0.x, p0.z);
+    this.updateVisual();
   }
 
-  _updateVisibility(wx, wz) {
+  // what is drawn, from where the camera is (play: every frame from update(); title / benchmark: GameLoop): car
+  // chunks within parkedDist; scooters one by one, the full model within parkedLod and the LOD out to parkedDist
+  // (GraphicsConfig CROWD_SPEC). Re-evaluated once the camera has moved 4 m.
+  updateVisual() {
     if (!this.chunks.length) return;
-    if ((wx - this._visX) ** 2 + (wz - this._visZ) ** 2 <= 64) return;
-    this._visX = wx;
-    this._visZ = wz;
-    const maxD = this.game.crowdSpec?.parkedDist ?? 260; // GraphicsConfig CROWD_SPEC
+    const g = this.game,
+      cp = g.camera?.position || g.player?.worldPos?.() || g.player?.pos;
+    if (!cp) return;
+    const cx = cp.x,
+      cy = cp.y || 0,
+      cz = cp.z;
+    if ((cx - this._visX) ** 2 + (cy - this._visY) ** 2 + (cz - this._visZ) ** 2 <= 16) return;
+    this._visX = cx;
+    this._visY = cy;
+    this._visZ = cz;
+    const maxD = g.crowdSpec?.parkedDist ?? 260,
+      lodD = Math.min(maxD, g.crowdSpec?.parkedLod ?? Infinity);
     for (let i = 0; i < this.chunks.length; i++) {
       const ch = this.chunks[i];
-      const vis = Math.hypot(ch.midX - wx, ch.midZ - wz) - ch.radius < maxD;
-      ch.paintIm.visible = vis;
-      if (ch.trimIm) ch.trimIm.visible = vis;
+      const vis = Math.hypot(ch.midX - cx, ch.midZ - cz) - ch.radius < maxD;
+      if (ch.items && vis) this._repack(ch, cx, cy, cz, lodD * lodD, maxD * maxD);
+      else if (ch.items) {
+        ch.paintIm.visible = ch.loIm.visible = false;
+        ch.lodKey = '';
+      } else {
+        ch.paintIm.visible = vis;
+        if (ch.trimIm) ch.trimIm.visible = vis;
+      }
     }
+  }
+
+  // a slot's pose: scooters keep it on the slot (their instance index changes as updateVisual repacks the bucket)
+  // and write it to the mesh they are drawn in now; cars write their chunk's meshes. False when nothing holds it.
+  _setSlotMatrix(slot, m) {
+    if (slot.mtx) {
+      m.toArray(slot.mtx);
+      const im = slot.lodIm;
+      if (im) {
+        im.setMatrixAt(slot.imIdx, m);
+        im.instanceMatrix.needsUpdate = true;
+      }
+      return true;
+    }
+    const [paintIm, trimIm] = this._pairFor(slot);
+    if (!paintIm) return false;
+    paintIm.setMatrixAt(slot.imIdx, m);
+    paintIm.instanceMatrix.needsUpdate = true;
+    if (trimIm) {
+      trimIm.setMatrixAt(slot.imIdx, m);
+      trimIm.instanceMatrix.needsUpdate = true;
+    }
+    return true;
   }
 
   _pairFor(slot) {
@@ -505,17 +622,9 @@ export class ParkedScooters {
   }
 
   _hideSlot(slot) {
-    const [paintIm, trimIm] = this._pairFor(slot);
-    if (!paintIm) return;
     _P.set(0, -500, 0);
     _Q.identity();
-    _M.compose(_P, _Q, _ZERO_S);
-    paintIm.setMatrixAt(slot.imIdx, _M);
-    paintIm.instanceMatrix.needsUpdate = true;
-    if (trimIm) {
-      trimIm.setMatrixAt(slot.imIdx, _M);
-      trimIm.instanceMatrix.needsUpdate = true;
-    }
+    this._setSlotMatrix(slot, _M.compose(_P, _Q, _ZERO_S));
   }
 
   // a knocked slot coming to rest with its body origin at p, rotation q: the slot is indexed (collision, foot
@@ -530,16 +639,8 @@ export class ParkedScooters {
   }
 
   _writeSlotPose(slot, x, y, z, quat) {
-    const [paintIm, trimIm] = this._pairFor(slot);
-    if (!paintIm) return;
     _P.set(x, y, z);
-    _M.compose(_P, quat, _S);
-    paintIm.setMatrixAt(slot.imIdx, _M);
-    paintIm.instanceMatrix.needsUpdate = true;
-    if (trimIm) {
-      trimIm.setMatrixAt(slot.imIdx, _M);
-      trimIm.instanceMatrix.needsUpdate = true;
-    }
+    this._setSlotMatrix(slot, _M.compose(_P, quat, _S));
   }
 
   _debrisPaintMat(kind, color) {
@@ -1114,7 +1215,7 @@ export class ParkedScooters {
 
     const wp = pl?.worldPos?.() || pl?.pos;
     if (wp) {
-      this._updateVisibility(wp.x, wp.z);
+      this.updateVisual();
       const others = [...(g.traffic?.vehicles?.() || []), ...(g.race?.vehicles?.() || [])];
       for (let i = 0; i < others.length; i++) {
         const v = others[i];

@@ -1973,7 +1973,7 @@ function buildMcD(I, scene, createCharacter = null) {
       })
     : null;
   if (staff) {
-    dressCrew(staff, { name: '小芸' });
+    dressCrew(staff, { name: '小婷' });
     const sp = k.w(14.6, mz(15.0));
     staff.root.position.set(sp[0], k.base, sp[1]);
     staff.root.rotation.y = k.heading(Math.PI / 2);
@@ -2194,6 +2194,9 @@ function buildMcD(I, scene, createCharacter = null) {
     const m = ((game.clock % 1440) + 1440) % 1440,
       closed = m < OPEN0 || m >= OPEN1;
     if (closed !== mcdState.closed && !(I.mcd && I.mcd.busy)) setClosed(closed); // a shift already under way finishes first
+    if (staff)
+      staff.root.visible =
+        !mcdState.closed && (Boolean(I.mcd?.busy) || game.mingshan?.mode !== 'work');
     const p = game.player.pos,
       inside = pointInPoly(p.x, p.z, inShop);
     shutWall[4] = mcdState.closed && !inside ? wallY[0] : -100;

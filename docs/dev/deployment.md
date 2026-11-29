@@ -74,7 +74,7 @@ Wiki 是遊戲網站底下的靜態頁面，原始檔在 `wiki/`，由 `wiki/bui
 - **首頁宣傳片**：封面放 58 秒宣傳片（`wiki/media/promo.mp4`＋封面 `wiki/media/promo-poster.jpg`，約 47 MB），build 時複製到 `dist/wiki/media/`；`preload="none"`，先顯示 poster、按播放才下載；缺檔時退回封面圖。換影片直接覆蓋 `wiki/media/` 同名檔。歷代母帶在 `docs/promo-archive/`，不進 `dist/`。
 - **網頁圖示與加入主畫面**：Wiki 有自己的圖示（`wiki/icons/`：favicon、192／512、iPhone 用的 apple-touch-icon）與 `wiki/manifest.webmanifest`（`start_url` 為 `./`，加到主畫面後開回 `/wiki/`）；build 時複製到 `dist/wiki/`。
 - **補社群連結**：改 `wiki/people.json` 的 `linkedin`／`github`（完整 `https://` 網址，留空就不顯示該按鈕，兩個都空則整個區塊不出現）；AI 設 `social: false` 不顯示。
-- **不上 Wiki 的角色**：在 `wiki/people.json` 設 `"wiki": false`（目前勞大與校園人物小芸、小琪、小萱、阿宇）；只想換掉 Wiki 上的人際關係文字時填 `relations`（彥霖那筆用來拿掉女朋友）。
+- **不上 Wiki 的角色**：在 `wiki/people.json` 設 `"wiki": false`（目前勞大與校園人物小琪、小萱、阿宇）；只想換掉 Wiki 上的人際關係文字時填 `relations`（彥霖那筆用來拿掉女朋友）。
 - **最新消息**：`news/` 是部落格／粉專式的文章列表，文章寫在 `wiki/news.json`（`id`、`date` YYYY-MM-DD、`title`、`image`、`alt`、`body` 一段一個字串、`tags` 不加 #），照片放 `wiki/news/`（先縮到寬 1600px 以內，例如 `ffmpeg -i in.jpg -vf scale=1600:-2 -q:v 4 out.jpg`），build 時複製到 `dist/wiki/news/`。頁面依日期新到舊排序，首頁「最新消息」段落顯示最新兩篇。文字一律當純文字輸出，但內文裡的 http(s) 網址會自動變成超連結（`target="_blank"`，開新分頁）；網址前後空一格或接全形標點即可。
 - **合作店家**：加在 `wiki/shops.json`（`url` 只收 `https://`，留空不顯示連結）。
 
@@ -109,7 +109,7 @@ Bing（也供 ChatGPT 搜尋使用）可在 <https://www.bing.com/webmasters> �
 | 學校／地點 | 中原大學 3D 開放世界、中原夜市、中原資管系學會選舉 | 遊戲首頁 `<title>` 與說明、Wiki 介紹 |
 | 玩法長尾字 | 網頁台灣麻將好友連線、邊玩邊學 SQL／Python、麥當勞打工 | Wiki「玩法介紹」`features/`（`pageBody` 的 `sections`，每個玩法一個 `<h2>`） |
 
-新增玩法時在 `features` 加一段（標題寫「是什麼＋在哪玩」），內容要跟 README「校園開放世界探索特色」一致；實際被搜到哪些字，看 Search Console 的「成效 → 查詢」再調整。遊戲裡的名稱改了（例如機車改名 JAT SM），FAQ、`llms.txt`、`index.html` 的 JSON-LD 與 `<noscript>` 也要一起改。
+新增玩法時在 `features` 加一段（標題寫「是什麼＋在哪玩」），內容要跟 README「校園開放世界探索特色」一致；實際被搜到哪些字，看 Search Console 的「成效 → 查詢」再調整。遊戲裡的名稱改了（例如機車改名 JAT SL），FAQ、`llms.txt`、`index.html` 的 JSON-LD 與 `<noscript>` 也要一起改。
 
 **搜尋結果的網站圖示（favicon）**：Google 只看網域首頁 `https://yanlin-gta.com/` 的 `<link rel="icon">`（Wiki 自己的圖示不影響搜尋結果），而且要求圖示是 48px 倍數的正方形、網址固定。所以首頁的圖示 `<link>` 不寫在 `index.html`（會被 Vite 改成帶雜湊的 `assets/favicon-xxxx.ico`），改由 `vite.config.js` 的 `manifestLinkPlugin` 在 build 後加上固定網址：第一個是 `assets/icon/icon-192.png`（192×192），另外 `dist/` 根目錄也複製一份 `favicon.ico`（`/favicon.ico`）。換圖示時直接覆蓋 `assets/icon/` 裡的檔案，網址不變；Google 重新爬首頁後才會更新（幾天到幾週），可在 Search Console 對首頁「要求建立索引」加快。
 

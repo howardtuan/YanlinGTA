@@ -51,21 +51,6 @@ const BUILTIN = {
   pinhan: async () => (await import('../../src/entities/npcs/PinHan.js')).createPinHan(),
   ruizhe: async () => (await import('../../src/entities/npcs/Ruizhe.js')).createRuizhe(),
   yulu: async () => (await import('../../src/entities/npcs/Yulu.js')).createYulu(),
-  xiaoyun: async () => {
-    const { dressCrew, CREW_SHIRT } = await import('../../src/systems/minigames/McUniform.js');
-    const ch = createCharacter({
-      skin: '#efd0b5',
-      shirt: CREW_SHIRT,
-      shorts: '#1b1b1d',
-      pants: true,
-      hair: '#1a1410',
-      hairStyle: 'pony',
-      face: true,
-      shoes: '#222',
-    });
-    dressCrew(ch, { name: '小芸' });
-    return ch;
-  },
 };
 // a custom NPC's figure from its look (+ height)
 const buildCustom = (n) => {

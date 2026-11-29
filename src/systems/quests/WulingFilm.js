@@ -1,4 +1,4 @@
-// 吱吱傳來的影片：傍晚、夕陽下的武嶺（台14甲）山路，兩台大A在雙黃線右邊的車道一前一後順向騎，
+// 吱吱傳來的影片：傍晚、夕陽下的武嶺（台14甲）山路，兩台大B在雙黃線右邊的車道一前一後順向騎，
 // 前面的肉舖老闆（剛考到駕照）在有點急的左彎前急煞，
 // 後面的吱吱往右閃過她、過不了彎，在彎道處往外側（右邊）衝出路邊，人跟車一起摔進右邊的水溝（水溝再過去是樹叢、樹枝和樹）。
 // 以 21:9 電影畫面播放（上下黑邊、HUD 隱藏、玩家不能動），約 10 秒，按 Esc／E 可跳過。
@@ -307,7 +307,7 @@ function buildSet() {
   return { scene, curve, len: curve.getLength() };
 }
 
-// a rider on a 大A, with a helmet
+// a rider on a 大B, with a helmet
 function rig(style, look, helmetColor) {
   const bike = buildDaA(style),
     ch = createCharacter(look);

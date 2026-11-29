@@ -127,6 +127,7 @@ import {
   gcNudge,
 } from '../graphics/GpuMemLifecycle.js';
 import { TEX, setKitMaterialMode } from '../world/Kit.js';
+import { createLiteMaterials, liteMode } from '../graphics/LiteMaterials.js';
 import { PerfHud } from './PerfHud.js';
 import { Benchmark } from '../systems/Benchmark.js';
 import { VehicleSpawner } from './VehicleSpawner.js';
@@ -135,6 +136,10 @@ import { Buses } from '../systems/Buses.js';
 import { BusRide } from '../systems/BusRide.js';
 import { tennisP } from '../world/Tennis.js';
 import { COURTS } from '../world/Court.js';
+// src/graphics/LiteMaterials.js: how often to look for later-built meshes (a pass only runs when the renderer's
+// geometry / program count moved, or every LITE_FULL_MS anyway: a full pass is ~4 ms on a slow CPU)
+const LITE_PASS_MS = 2000,
+  LITE_FULL_MS = 30000;
 
 const TENNIS_MID = tennisP(18, 7); // the middle of the tennis courts (src/world/Tennis.js)
 const BALL_SITES = [COURTS[0].c, COURTS[4].c]; // the east and west basketball / volleyball courts (src/world/Court.js)
@@ -707,6 +712,29 @@ class Game {
     // 力行 277 寢的迷你麻將桌：揪力行的人打台式麻將（src/systems/mahjong/Mahjong.js）
     this.mahjong = new DormMahjong(this);
 
+    // #472 experiment (low / xlow, materialMode 'lambert'): the PBR props / furniture / vehicles left after #443 are
+    // drawn with Lambert too (src/graphics/LiteMaterials.js); things built later (spawned vehicles, interiors built on
+    // approach) are picked up by a later pass (LITE_PASS_MS). ?litemat=0 turns it off for A/B runs
+    if (this.gfx.materialMode === 'lambert') {
+      this.liteMats = createLiteMaterials({
+        mode: liteMode(location.search),
+        lambertSky: this.world.lambertSky,
+      });
+      if (this.liteMats.mode !== 'off') {
+        this.liteMats.apply(this.scene);
+        let sig = '',
+          lastFull = performance.now();
+        setInterval(() => {
+          const info = this.renderer.info,
+            now = performance.now(),
+            s = `${info.memory.geometries}/${info.programs?.length ?? 0}`;
+          if (s === sig && now - lastFull < LITE_FULL_MS) return;
+          sig = s;
+          lastFull = now;
+          this.liteMats.apply(this.scene);
+        }, LITE_PASS_MS);
+      }
+    }
     await stage('compile-shaders', 0.88, '預編譯著色器');
     // bake the sky environment map before precompiling: setting scene.environment changes the program key of every
     // MeshStandardMaterial, so compiling first would build ~56 programs that are thrown away on the first frame

@@ -8,6 +8,7 @@ import { QUALITY, Q_NAME, isCustom, reloadPending } from './GraphicsConfig.js';
 const GFX_ROWS = [
   {
     key: 'dynRes',
+    info: '低和超低畫質預設開啟：遊玩變卡時會自動平滑調降渲染解析度，最低到 0.8x（低）或 0.6x（超低），畫面回順後再慢慢調回上限。手動調整清晰度倍率，或切到「中」以上畫質時會停用。',
     label: '🎚 自動調整清晰度',
     opts: [
       [false, '關'],
@@ -16,6 +17,7 @@ const GFX_ROWS = [
   },
   {
     key: 'shadows',
+    info: '太陽陰影的精細度，關掉最省電也最省效能。',
     label: '☀ 太陽陰影',
     opts: [
       ['off', '關'],
@@ -26,6 +28,7 @@ const GFX_ROWS = [
   },
   {
     key: 'shadowRate',
+    info: '陰影每幀或隔幀重畫；隔幀比較省電，但移動時陰影會稍微延遲。',
     label: '🔁 陰影更新',
     opts: [
       [1, '每幀'],
@@ -34,6 +37,7 @@ const GFX_ROWS = [
   },
   {
     key: 'envLight',
+    info: '半球光較省效能；天空 IBL 讓金屬和玻璃反射天空，但較吃顯示卡。',
     label: '🌤 環境光反射',
     opts: [
       ['hemi', '半球光'],
@@ -42,6 +46,7 @@ const GFX_ROWS = [
   },
   {
     key: 'postFx',
+    info: '為燈光加上光暈與調色；「光暈＋MSAA」再把邊緣修平滑，但最耗效能。',
     label: '✨ 後製光暈',
     opts: [
       ['off', '關'],
@@ -51,6 +56,7 @@ const GFX_ROWS = [
   },
   {
     key: 'nightLamps',
+    info: '晚上離你最近的幾盞路燈會真的照亮地面，數量越多越耗效能。',
     label: '💡 夜間路燈光源',
     opts: [
       [0, '0'],
@@ -61,6 +67,7 @@ const GFX_ROWS = [
   },
   {
     key: 'materialMode',
+    info: '輕量材質較省效能；標準 PBR 有凹凸與粗糙度細節。',
     label: '🧱 材質',
     reload: true,
     opts: [
@@ -70,6 +77,7 @@ const GFX_ROWS = [
   },
   {
     key: 'antialias',
+    info: '讓物體邊緣更平滑、減少鋸齒，但較耗效能。',
     label: '〰 抗鋸齒',
     reload: true,
     opts: [
@@ -79,12 +87,14 @@ const GFX_ROWS = [
   },
   {
     key: 'crowdTier',
+    info: '路上行人、車流與停放機車的數量，越多越熱鬧也越吃效能。',
     label: '🚶 人車密度',
     reload: true,
     opts: QUALITY.map((q) => [q, Q_NAME[q]]),
   },
   {
     key: 'fill',
+    info: '地圖上的空白街區依街景與衛星判斷用途，由程式補上示意建物與地面（不是真實建物）。',
     label: '🏘 補建街區',
     reload: true,
     opts: [
@@ -93,6 +103,21 @@ const GFX_ROWS = [
     ],
   },
 ];
+// ⓘ texts that are not a GFX_ROWS row
+const INFO = {
+  quality:
+    '框起來的是這台裝置建議的檔位，極致只建議高階電腦手動選。遊戲不會自己換檔位，一直很卡時會提示一次建議調低。',
+  gfx: '沒標「須重啟遊戲」的項目會立刻生效，有標的要重啟遊戲才完全套用。跨檔位切換畫質（例如低 → 中）時，陰影與視距馬上改變，但材質（輕量 → 標準 PBR）、抗鋸齒與人車密度須重啟遊戲才會完全換過去。',
+  dpr: '畫面的渲染解析度，越高越清楚但越耗電；手動調整後會關閉自動調整清晰度。',
+  view: '行人、車輛與樹木畫到多遠，拉越遠越吃效能。',
+};
+for (const r of GFX_ROWS) INFO[r.key] = r.info;
+const RESTART = ' <small class="set-hint">（須重啟遊戲）</small>';
+// a clickable ⓘ (opens / closes the text in the row under it; one at a time, see bindSettings)
+const infoBtn = (k) =>
+  `<button type="button" class="info-i" data-info="${k}" aria-expanded="false" aria-label="說明">ⓘ</button>`;
+const infoPop = (k) => `<div class="info-pop" data-info-for="${k}" hidden>${INFO[k]}</div>`;
+
 const GFX_LABEL = {
   materialMode: '材質',
   antialias: '抗鋸齒',
@@ -393,9 +418,17 @@ export class MenuManager {
     const s = this.game.settings;
     const opt = (v, t) =>
       `<button data-music="${v}" class="${s.music === v ? 'on' : ''}">${t}</button>`;
-    const q = (v, t) =>
-      `<button data-q="${v}" class="${(s.quality || 'auto') === v ? 'on' : ''}">${t}</button>`;
     const qNow = resolveQuality(s.quality, s, this.game.perfProfile);
+    const q = (v) =>
+      `<button data-q="${v}" class="${qNow === v ? 'on' : ''}">${Q_NAME[v]}</button>`;
+    // the device's recommended levels (PerfProfile recommended) sit in one framed group: 手機建議 / 電腦建議
+    const prof = this.game.perfProfile || {},
+      rec = QUALITY.filter((v) => (prof.recommended || []).includes(v));
+    const qRow = `${rec.length ? `<div class="q-rec"><span class="q-rec-tag">${prof.device === 'mobile' ? '手機建議' : '電腦建議'}</span>${rec.map(q).join('')}</div>` : ''}${QUALITY.filter(
+      (v) => !rec.includes(v)
+    )
+      .map(q)
+      .join('')}`;
     const full = !!document.fullscreenElement;
     const pf = (v, t) =>
       `<button data-perf="${v}" class="${(s.perfHud || 'off') === v ? 'on' : ''}">${t}</button>`;
@@ -408,8 +441,9 @@ export class MenuManager {
       <div class="set-row"><label>音效音量</label><input type="range" id="setSfxVol" min="0" max="1" step="0.05" value="${s.sfxVol}"><span class="set-val" id="vSfx">${Math.round(s.sfxVol * 100)}%</span></div>
       <div class="set-row"><label>🐦 環境音</label><div class="seg" id="setAmb">${['on', 'off'].map((v) => `<button data-amb="${v}" class="${(s.amb || 'on') === v ? 'on' : ''}">${v === 'on' ? '開' : '關'}</button>`).join('')}</div></div>
       <div class="set-row"><label>滑鼠靈敏度</label><input type="range" id="setSens" min="0.3" max="2.5" step="0.1" value="${s.sens}"><span class="set-val" id="vSens">${s.sens.toFixed(1)}</span></div>
-      <div class="set-row"><label>🖼 畫質</label><div class="seg" id="setQuality">${q('auto', '自動')}${QUALITY.map((v) => q(v, Q_NAME[v])).join('')}</div></div>
-      <div class="set-row"><label></label><small id="qNote" style="color:#a9adbf">${this.qualityNote(qNow)}</small></div>
+      <div class="set-row"><label>🖼 畫質 ${infoBtn('quality')}</label><div class="seg q-seg" id="setQuality">${qRow}</div></div>
+      ${infoPop('quality')}
+      <div class="set-row" id="qNoteRow"${this.qualityNote(qNow) ? '' : ' hidden'}><label></label><small id="qNote" style="color:#a9adbf">${this.qualityNote(qNow)}</small></div>
       ${this.gfxHTML()}
       <div class="set-row"><label>➕ 準心</label><div class="seg" id="setAim">${['on', 'off'].map((v) => `<button data-aim="${v}" class="${(s.aim || 'on') === v ? 'on' : ''}">${v === 'on' ? '開' : '關'}</button>`).join('')}</div></div>
       <div class="set-row"><label>🧭 地面導航線</label><div class="seg" id="setNav">${nv('on', '開')}${nv('off', '關')}</div></div>
@@ -425,26 +459,23 @@ export class MenuManager {
     const G = this.game.gfx;
     const rows = GFX_ROWS.map(
       (r) =>
-        `<div class="set-row"><label>${r.label}${r.reload ? ' <small style="color:#a9adbf">（重整）</small>' : ''}</label><div class="seg" data-gfx="${r.key}">${r.opts
+        `<div class="set-row"><label>${r.label}${r.reload ? RESTART : ''} ${infoBtn(r.key)}</label><div class="seg" data-gfx="${r.key}">${r.opts
           .map(
             ([v, t]) =>
               `<button data-v="${String(v)}" class="${G[r.key] === v ? 'on' : ''}">${t}</button>`
           )
-          .join('')}</div></div>`
+          .join('')}</div></div>${infoPop(r.key)}`
     ).join('');
     return `<details id="gfxMore" class="set-more"${this._gfxOpen ? ' open' : ''}><summary>⚙ 細部顯示設定</summary>
-      <div class="set-row"><label>🔍 清晰度倍率</label><input type="range" id="setDpr" min="0.5" max="2" step="0.05" value="${G.dprCap}"><span class="set-val" id="vDpr">${G.dprCap.toFixed(2)}x</span></div>
-      <div class="set-row"><label>🔭 視距</label><input type="range" id="setView" min="0.3" max="1" step="0.05" value="${G.viewScale}"><span class="set-val" id="vView">${Math.round(G.viewScale * 100)}%</span></div>
+      <div class="set-row"><label><small class="set-hint">標「須重啟遊戲」的項目要重啟後才完全套用</small> ${infoBtn('gfx')}</label></div>
+      ${infoPop('gfx')}
+      <div class="set-row"><label>🔍 清晰度倍率 ${infoBtn('dpr')}</label><input type="range" id="setDpr" min="0.5" max="2" step="0.05" value="${G.dprCap}"><span class="set-val" id="vDpr">${G.dprCap.toFixed(2)}x</span></div>
+      ${infoPop('dpr')}
+      <div class="set-row"><label>🔭 視距 ${infoBtn('view')}</label><input type="range" id="setView" min="0.3" max="1" step="0.05" value="${G.viewScale}"><span class="set-val" id="vView">${Math.round(G.viewScale * 100)}%</span></div>
+      ${infoPop('view')}
       ${rows}
       <div class="set-row"><label></label><div class="seg"><button id="gfxReset">↺ 還原成畫質檔位預設</button></div></div>
-      <div class="set-row"><label></label><small id="gfxNote" style="color:#a9adbf">${this.gfxNote()}</small></div>
     </details>`;
-  }
-
-  gfxNote() {
-    const game = this.game,
-      wait = reloadPending(game.gfxBuilt, game.gfx);
-    return `沒標（重整）的項目立即套用；補建街區＝空白街區依街景／衛星判斷用途後由程式補上建物與地面（示意，不是真實建物）；陰影「隔幀」比較省電；清晰度倍率越高越清楚但越耗電；「自動調整清晰度」開著時，畫面不順會自動降到下限、順了再慢慢調回倍率（手動拉清晰度倍率就固定不調）${wait.length ? `・${wait.map((k) => GFX_LABEL[k] || k).join('、')}在重新整理後套用` : ''}`;
   }
 
   // effective values back into the controls (after a preset pick, a reset or a change clamped by safe mode / URL)
@@ -460,8 +491,13 @@ export class MenuManager {
       $('setView').value = G.viewScale;
       $('vView').textContent = `${Math.round(G.viewScale * 100)}%`;
     }
-    if ($('gfxNote')) $('gfxNote').textContent = this.gfxNote();
-    if ($('qNote')) $('qNote').textContent = this.qualityNote(game.quality);
+    for (const b of document.querySelectorAll('#setQuality button'))
+      b.classList.toggle('on', b.dataset.q === game.quality);
+    if ($('qNote')) {
+      const note = this.qualityNote(game.quality);
+      $('qNote').textContent = note;
+      $('qNoteRow').hidden = !note;
+    }
   }
 
   bindSettings() {
@@ -507,15 +543,11 @@ export class MenuManager {
     };
     for (const b of document.querySelectorAll('#setQuality button')) {
       b.onclick = () => {
-        s.quality = b.dataset.q;
-        if (s.quality === 'auto') delete s.autoQ; // picking 自動 again re-detects from scratch
+        s.quality = b.dataset.q; // remembered: the next start uses it (GameLoop resolveQuality)
         delete s.gfx; // a preset restores its own combination (⚙ 細部顯示設定 back to the preset)
         save();
-        for (const o of document.querySelectorAll('#setQuality button'))
-          o.classList.toggle('on', o === b);
-        const qn = resolveQuality(s.quality, s, game.perfProfile);
-        // sky, shadows, bloom / colour grade and lamp lights switch now
-        game.setQuality(qn);
+        // sky, shadows, bloom / colour grade and lamp lights switch now (materials, MSAA, crowds after a restart)
+        game.setQuality(s.quality);
         game.applyDisplaySettings({});
         this.refreshGfx();
       };
@@ -524,6 +556,21 @@ export class MenuManager {
       game.applyDisplaySettings(patch);
       this.refreshGfx();
     };
+    // ⓘ: one explanation open at a time; a second tap on the same ⓘ closes it
+    const infos = document.querySelectorAll('.info-i');
+    for (const b of infos)
+      b.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const open = b.getAttribute('aria-expanded') !== 'true';
+        for (const o of infos) {
+          const on = open && o === b;
+          o.setAttribute('aria-expanded', String(on));
+          o.classList.toggle('on', on);
+          const pop = document.querySelector(`.info-pop[data-info-for="${o.dataset.info}"]`);
+          if (pop) pop.hidden = !on;
+        }
+      };
     if ($('gfxMore')) $('gfxMore').ontoggle = (e) => (this._gfxOpen = e.target.open);
     for (const seg of document.querySelectorAll('[data-gfx]'))
       for (const b of seg.querySelectorAll('button'))
@@ -586,13 +633,16 @@ export class MenuManager {
     }
   }
 
+  // short status under 🖼 畫質, only when there is something to say: 細部 overrides of the player's own, or
+  // reload-only settings (materials, MSAA, crowds, 補建街區) that differ from what this world was built with
   qualityNote(q) {
-    const game = this.game;
-    // the reload-only settings (MSAA, materials, crowds) are chosen at load time
-    const pending = reloadPending(game.gfxBuilt, game.gfx).length > 0;
-    const custom = isCustom(q, game.settings.gfx),
-      mob = game.perfProfile?.device === 'mobile';
-    return `目前：${Q_NAME[q]}畫質${custom ? '（自訂）' : ''}（自動＝${mob ? '手機從低開始，最高調到高；連續 6 秒低於 20 fps 降一階，穩定 12 秒達 29 fps 升一階' : '電腦從中開始，最高調到極致；連續 6 秒低於 25 fps 降一階，穩定 12 秒達 55 fps 升一階'}，最低到超低；${game.settings.autoQ ? '這是之前自動調整的結果，再點一次「自動」可重新偵測；' : ''}自訂過細部設定就不再自動調整）${pending ? '・部分設定在重新整理後套用' : ''}`;
+    const game = this.game,
+      wait = reloadPending(game.gfxBuilt, game.gfx);
+    const parts = [];
+    if (isCustom(q, game.settings.gfx)) parts.push(`目前：${Q_NAME[q]}畫質（自訂）`);
+    if (wait.length)
+      parts.push(`${wait.map((k) => GFX_LABEL[k] || k).join('、')}須重啟遊戲後完全套用`);
+    return parts.join('・');
   }
 
   openSettings() {

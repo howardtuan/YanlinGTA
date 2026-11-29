@@ -3,6 +3,8 @@
 //   'scene'   — 情境配樂: assets/music/scene-<name>.m4a picked by where you are / what you're doing,
 //               cross-faded; each file is fetched the first time its scene comes up
 //   'off'
+import { QUALITY } from '../core/GraphicsConfig.js';
+
 const SETTINGS_KEY = 'cycu-shun-settings-v2';
 // recorded sound effects (assets/sfx/*.m4a, made with Stable Audio Open on the home GPU). One-shots and the short
 // loops are decoded once after the first click; the long ambience beds stream through <audio>. Whatever is missing
@@ -59,7 +61,8 @@ export function loadSettings() {
     musicVol: 0.6,
     sfxVol: 0.8,
     sens: 1,
-    quality: 'auto', // display settings: quality + settings.gfx overrides (src/core/GraphicsConfig.js)
+    // quality: the level the player last picked (xlow .. ultra); unset = the device's default (PerfProfile
+    // defaultQuality), see GameLoop resolveQuality. settings.gfx holds ⚙ 細部顯示設定 overrides (GraphicsConfig.js)
     amb: 'on',
     perfHud: 'off', // 效能顯示 (src/core/PerfHud.js): 'off' | 'fps' | 'detail' | 'dev'
   };
@@ -67,6 +70,10 @@ export function loadSettings() {
     const s = { ...def, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
     if (s.music === 'default') s.music = 'scene'; // 預設音樂 (the synthesized loop) no longer exists
     delete s.fill; // 補建街區 is a display setting now (gfx.fill)
+    // #473: 自動 quality is gone. An old 'auto' (or any unknown value) falls back to the device default, and the
+    // level the old auto mode had settled on (autoQ) is dropped
+    if (!QUALITY.includes(s.quality)) delete s.quality;
+    delete s.autoQ;
     return s;
   } catch (e) {
     return def;

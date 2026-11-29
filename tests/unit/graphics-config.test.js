@@ -224,7 +224,7 @@ describe('player overrides bookkeeping', () => {
   });
 
   it('old saves without settings.gfx resolve to the plain preset', () => {
-    const old = { quality: 'medium', autoQ: 'low' };
+    const old = { quality: 'medium' };
     expect(resolveGraphics('medium', { overrides: old.gfx })).toMatchObject(PRESETS.medium);
   });
 

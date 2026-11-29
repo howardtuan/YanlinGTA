@@ -22,6 +22,10 @@ const LEGACY = [
   j('desktop', '-dgpu'),
   j('settings', '.fill'),
   j('?', 'tier='),
+  // #473：自動調畫質拿掉了（改成依裝置預設＋低 FPS 建議通知）
+  j('auto', 'Quality'),
+  j('auto', 'MaxQuality'),
+  j('auto', 'QualityActive'),
 ];
 const SKIP = new Set(['node_modules', '.cache', 'out', 'promo']);
 

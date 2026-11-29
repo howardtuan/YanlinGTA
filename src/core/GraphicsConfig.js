@@ -23,7 +23,7 @@
  *   fogScale    fog thickness
  *   far         camera far plane (m)
  *   interiorCullDist  furniture inside buildings is hidden beyond this distance (m)
- * RELOAD settings are read once while the world is built (the menu says 重新整理後套用):
+ * RELOAD settings are read once while the world is built (the menu says 須重啟遊戲):
  *   materialMode 'lambert' (walls / ground MeshLambertMaterial, no normal / roughness maps) | 'standard' (PBR)
  *   antialias    WebGL context MSAA
  *   crowdTier    'xlow' .. 'ultra': people, traffic, skyline, parked-vehicle and world density (CROWD_SPEC)
@@ -342,14 +342,14 @@ export function reloadPending(built, wanted) {
 }
 
 /**
- * 自動調畫質 and dynamic resolution thresholds per device (src/core/PerfProfile.js), read by GameLoop:
- *   downFps    two 3 s windows in a row under this -> one level down
- *   upFps      12 s in a row at or above this (and >= 15 s since the last change) -> one level up
+ * Frame-rate thresholds per device (src/core/PerfProfile.js), read by GameLoop:
+ *   hintFps    12 s in a row under this (in normal open-world play, at the dynamic resolution floor) -> one 低 FPS
+ *              建議 toast per session suggesting a lower level (GameLoop lowFpsHint; the level never changes by itself)
  *   drsDownFps a 2 s window under this -> pixel ratio -0.1 (not below dprMin)
  *   drsUpFps   at or above this with 6 s since the last change -> pixel ratio +0.05 (not above dprCap)
  * Phones run against a 30 fps target, desktops against 60.
  */
 export const AUTO_TUNING = Object.freeze({
-  mobile: Object.freeze({ downFps: 20, upFps: 29, drsDownFps: 24, drsUpFps: 29 }),
-  desktop: Object.freeze({ downFps: 25, upFps: 55, drsDownFps: 45, drsUpFps: 57 }),
+  mobile: Object.freeze({ hintFps: 20, drsDownFps: 24, drsUpFps: 29 }),
+  desktop: Object.freeze({ hintFps: 25, drsDownFps: 45, drsUpFps: 57 }),
 });

@@ -184,9 +184,9 @@
     wrap(g, '_update', 'update');
   };
 
-  // never let the runtime auto-downgrade quality while measuring: it would change what is measured
+  // the level never changes by itself (#473); keep the 低 FPS 建議 toast out of the measured frames too
   B.freezeQuality = () => {
-    window.game.gameLoop.autoQuality = () => {};
+    window.game.gameLoop.lowFpsHint = () => {};
   };
 
   // sample rAF intervals for durationMs; returns the raw deltas and the CPU samples collected meanwhile

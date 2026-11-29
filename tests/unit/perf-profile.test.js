@@ -10,7 +10,7 @@ describe('PerfProfile', () => {
       expect(DEVICES.mobile).toEqual({
         device: 'mobile',
         defaultQuality: 'low',
-        autoMaxQuality: 'high',
+        recommended: ['xlow', 'low'],
         texScale: 0.5,
         atlasMaxW: 768,
         atlasMaxH: 1536,
@@ -20,7 +20,7 @@ describe('PerfProfile', () => {
       expect(DEVICES.desktop).toEqual({
         device: 'desktop',
         defaultQuality: 'medium',
-        autoMaxQuality: 'ultra',
+        recommended: ['xlow', 'low', 'medium', 'high'],
         texScale: 1,
         atlasMaxW: 2048,
         atlasMaxH: 4096,
@@ -32,7 +32,9 @@ describe('PerfProfile', () => {
     it('quality levels it names exist; visual settings stay in GraphicsConfig', () => {
       for (const d of Object.values(DEVICES)) {
         expect(QUALITY).toContain(d.defaultQuality);
-        expect(QUALITY).toContain(d.autoMaxQuality);
+        for (const q of d.recommended) expect(QUALITY).toContain(q);
+        expect(d.recommended).toContain(d.defaultQuality);
+        expect(d.recommended).not.toContain('ultra'); // 極致 is only picked by hand
         expect(d.shadows).toBeUndefined();
         expect(d.dprCap).toBeUndefined();
         expect(d.postFx).toBeUndefined();

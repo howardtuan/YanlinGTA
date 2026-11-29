@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { surfaceAt } from '../world/Terrain.js';
 import { Nano } from '../ui/phone/Nano.js';
-import { saveSettings } from '../systems/AudioSystem.js';
 import { QUALITY, Q_NAME, AUTO_TUNING } from './GraphicsConfig.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-// quality setting: 'auto' | 'xlow' | 'low' | 'medium' | 'high' | 'ultra'. 'auto' starts at the level the last
-// session settled on (settings.autoQ) or the device's first-start level (PerfProfile defaultQuality: mobile low,
-// desktop medium) and then moves one level at a time with the frame rate (autoQuality), never above the device's
-// autoMaxQuality (mobile high, desktop ultra).
+// quality setting: 'xlow' | 'low' | 'medium' | 'high' | 'ultra', the level the player last picked (settings.quality);
+// unset, an old 'auto' or anything else means the device's default (PerfProfile defaultQuality: mobile low, desktop
+// medium). The level never changes by itself in play (#473): switching it mid-game rebuilds shaders, the sky
+// environment and the post pipeline (a visible hitch), and materials / MSAA / crowds only apply after a restart
+// anyway. Instead, lowFpsHint suggests a lower level once a session when open-world play keeps dropping frames.
 // What each level draws is declared in src/core/GraphicsConfig.js (PRESETS, the display settings SSOT); the player
 // can override single settings on top (game.applyDisplaySettings). game.gfx is the resolved configuration.
 export { QUALITY, Q_NAME };
@@ -17,69 +17,63 @@ export { QUALITY, Q_NAME };
 const tuning = (device) => AUTO_TUNING[device] || AUTO_TUNING.desktop;
 const qIdx = (q) => QUALITY.indexOf(q);
 
-// auto quality state machine (pure, unit-tested: tests/unit/auto-quality.test.js)
-export const AUTOQ_WINDOW_MS = 3000,
-  AUTOQ_WINDOWS = 2, // slow windows in a row before a step down
-  AUTOQ_UP_MS = 12000, // steady good frames before a step up
-  AUTOQ_UP_GAP_MS = 15000; // and at least this long since the last change
-export const newAutoQ = () => ({
-  t: 0,
-  sum: 0,
-  n: 0,
-  warm: 0,
-  low: 0,
-  good: 0,
-  since: 0,
-  ceil: null, // the highest level this session may climb back to (a level it dropped from is not tried again)
-});
-// only in pure 自動: quality 'auto' and no ⚙ 細部顯示設定 of the player's own
-export const autoQualityActive = (settings) =>
-  (settings?.quality || 'auto') === 'auto' && !(settings?.gfx && Object.keys(settings.gfx).length);
-// feed one frame; returns { dir: -1 | 1, fps } when the frame rate calls for a step (null otherwise)
-export function autoQualityStep(A, frameMs, tune = AUTO_TUNING.desktop) {
+// low-FPS hint state machine (pure, unit-tested: tests/unit/low-fps-hint.test.js)
+export const HINT_WARM_MS = 3000, // after a (re)start of sampling, ignore the first frames
+  HINT_WINDOW_MS = 3000,
+  HINT_SLOW_MS = 12000; // this long in a row under the device's hintFps -> suggest a lower level
+export const newLowFps = () => ({ warm: 0, t: 0, sum: 0, n: 0, slowMs: 0, slowSum: 0, slowN: 0 });
+// forget the slow streak (paused sampling, a level change, dynamic resolution still above its floor)
+export const lowFpsReset = (H) => {
+  H.warm = H.t = H.sum = H.n = H.slowMs = H.slowSum = H.slowN = 0;
+};
+// feed one frame; returns the average fps of the slow streak once it has lasted HINT_SLOW_MS (null otherwise)
+export function lowFpsStep(H, frameMs, hintFps) {
   if (!(frameMs > 0) || frameMs > 250) return null; // tab was in the background
-  if ((A.warm += frameMs) < AUTOQ_WINDOW_MS) return null;
-  A.since += frameMs;
-  A.t += frameMs;
-  A.sum += frameMs;
-  A.n++;
-  if (A.t < AUTOQ_WINDOW_MS) return null;
-  const win = A.t,
-    fps = 1000 / (A.sum / A.n);
-  A.t = A.sum = A.n = 0;
-  if (fps < tune.downFps) {
-    A.good = 0;
-    if (++A.low < AUTOQ_WINDOWS) return null;
-    A.low = A.since = 0;
-    A.warm = 0; // the new level gets its own warm-up
-    return { dir: -1, fps };
-  }
-  A.low = 0;
-  if (fps < tune.upFps) {
-    A.good = 0;
+  if ((H.warm += frameMs) < HINT_WARM_MS) return null;
+  H.t += frameMs;
+  H.sum += frameMs;
+  H.n++;
+  if (H.t < HINT_WINDOW_MS) return null;
+  const win = H.t,
+    fps = 1000 / (H.sum / H.n);
+  H.slowSum += H.sum;
+  H.slowN += H.n;
+  H.t = H.sum = H.n = 0;
+  if (fps >= hintFps) {
+    H.slowMs = H.slowSum = H.slowN = 0;
     return null;
   }
-  if ((A.good += win) < AUTOQ_UP_MS || A.since < AUTOQ_UP_GAP_MS) return null;
-  A.good = A.since = 0;
-  A.warm = 0;
-  return { dir: 1, fps };
+  if ((H.slowMs += win) < HINT_SLOW_MS) return null;
+  const avg = 1000 / (H.slowSum / H.slowN);
+  H.slowMs = H.slowSum = H.slowN = 0;
+  return avg;
 }
-// the level one step from q (null when there is none): never above maxQ nor above the session ceiling A.ceil;
-// a step down makes the level it left the session's ceiling minus one (no see-sawing back up to it)
-export function autoQualityNext(A, q, dir, maxQ = 'ultra') {
+// the level to suggest from q: the device's highest recommended level when q is above the 手機建議 / 電腦建議 box,
+// else one level down; null at 超低 (nothing lower to suggest)
+export function lowFpsTarget(q, profile = {}) {
   const i = qIdx(q);
-  if (i < 0) return null;
-  if (dir < 0) {
-    if (i === 0) return null;
-    A.ceil = A.ceil == null ? i - 1 : Math.min(A.ceil, i - 1);
-    return QUALITY[i - 1];
-  }
-  const top = Math.min(qIdx(maxQ) < 0 ? QUALITY.length - 1 : qIdx(maxQ), A.ceil ?? Infinity);
-  return i + 1 <= top ? QUALITY[i + 1] : null;
+  if (i <= 0) return null;
+  const rec = (profile.recommended || []).filter((x) => QUALITY.includes(x));
+  const top = rec.length ? Math.max(...rec.map(qIdx)) : -1;
+  return QUALITY[top >= 0 && i > top ? top : i - 1];
 }
+// normal open-world play only: not on the computer / a video, the phone, a dialogue, a cut-scene or any other busy
+// UI, the mahjong table or 吱吱's film (their own little scenes), and not while Gemini Nano slows the drawing down
+export const lowFpsPaused = (game) =>
+  game.state !== 'play' ||
+  (typeof document !== 'undefined' && document.hidden) ||
+  !!game.pc?.isOpen ||
+  !!game.videoOpen ||
+  !!game.phone?.open ||
+  !!game.hud?.inDialog ||
+  !!game.uiBusy ||
+  !!game.mahjong?.playing ||
+  !!game.zzQuest?.film?.active ||
+  Nano.active > 0;
 
 // dynamic resolution state machine (pure, unit-tested: tests/unit/auto-quality.test.js)
-export const DRS_WINDOW_MS = 2000,
+export const DRS_WARM_MS = 3000,
+  DRS_WINDOW_MS = 2000,
   DRS_DOWN = 0.1,
   DRS_UP = 0.05,
   DRS_UP_HOLD_MS = 6000; // after any change, wait this long before stepping up again (no see-sawing)
@@ -94,7 +88,7 @@ export const drsActive = (game) =>
 export function drsStep(D, frameMs, min, cap, tune = AUTO_TUNING.desktop) {
   if (!(frameMs > 0) || frameMs > 250) return null;
   D.since += frameMs;
-  if ((D.warm += frameMs) < AUTOQ_WINDOW_MS) return null;
+  if ((D.warm += frameMs) < DRS_WARM_MS) return null;
   D.t += frameMs;
   D.sum += frameMs;
   D.n++;
@@ -111,13 +105,10 @@ export function drsStep(D, frameMs, min, cap, tune = AUTO_TUNING.desktop) {
   return next;
 }
 
-// 'auto': the level an earlier session settled on (settings.autoQ, never above the device's autoMaxQuality) or the
-// device's first-start level
-export function resolveQuality(q, s, profile = {}) {
+// the level to start with: the player's last pick, else the device's default (an old 'auto' or a broken value too)
+export function resolveQuality(q, _s, profile = {}) {
   if (QUALITY.includes(q)) return q;
-  const def = QUALITY.includes(profile.defaultQuality) ? profile.defaultQuality : 'low';
-  const max = qIdx(profile.autoMaxQuality) >= 0 ? qIdx(profile.autoMaxQuality) : QUALITY.length - 1;
-  return QUALITY.includes(s?.autoQ) ? QUALITY[Math.min(qIdx(s.autoQ), max)] : def;
+  return QUALITY.includes(profile.defaultQuality) ? profile.defaultQuality : 'low';
 }
 
 export class GameLoop {
@@ -223,38 +214,26 @@ export class GameLoop {
     this.applyQuality();
   }
 
-  // auto quality (only in pure 自動: quality 'auto' and no ⚙ 細部顯示設定 of the player's own), against the device's
-  // target (GraphicsConfig AUTO_TUNING: phones 30 fps, desktops 60): after a 3 s warm-up, one level down when TWO 3 s
-  // windows in a row are slow; one level up after 12 s of steady good frames, 15 s after the last change, never above
-  // perfProfile.autoMaxQuality nor back to a level this session dropped from. Every step is saved in settings.autoQ,
-  // so the next load starts there with that level's reload-only settings (materials, MSAA, crowds); picking 自動
-  // again in the settings clears it.
-  autoQuality(frameMs) {
+  // 低 FPS 建議 (#473), instead of switching the level by itself: in normal open-world play only (lowFpsPaused), above
+  // 超低, and with dynamic resolution (low / xlow) already at its floor, 12 s in a row under the device's hintFps
+  // (GraphicsConfig AUTO_TUNING: phones 20 fps, desktops 25) shows one toast suggesting a lower level. Once a
+  // session; any level change (the player picking one in 設定) starts the count again.
+  lowFpsHint(frameMs) {
     const game = this.game;
-    if (!autoQualityActive(game.settings) || document.hidden) return;
-    const A = game._aq || (game._aq = newAutoQ());
-    const drs = drsActive(game) && game._drs;
-    // dynamic resolution goes first: the level (view distance, crowds) only steps down once it is at its floor,
-    // and only steps up once it is back at its cap
-    if (drs && game._drs.scale > game.gfx.dprMin + 1e-3 && game._drs.scale < game.gfx.dprCap - 1e-3)
-      return;
-    const step = autoQualityStep(A, frameMs, tuning(game.perfProfile?.device));
-    if (!step) return;
-    if (drs && step.dir < 0 && game._drs.scale > game.gfx.dprMin + 1e-3) return;
-    if (drs && step.dir > 0 && game._drs.scale < game.gfx.dprCap - 1e-3) return;
-    const next = autoQualityNext(A, game.quality, step.dir, game.perfProfile?.autoMaxQuality);
-    if (!next) return;
-    this.setQuality(next);
-    game.settings.autoQ = next;
-    saveSettings(game.settings);
-    const why =
-      step.dir < 0
-        ? `偵測到畫面不夠順（${Math.round(step.fps)} fps），畫質自動調成「${Q_NAME[next]}」`
-        : `畫面很順（${Math.round(step.fps)} fps），畫質自動調高成「${Q_NAME[next]}」`;
+    if (this._hintShown) return;
+    const H = this._hint || (this._hint = newLowFps());
+    if (lowFpsPaused(game) || qIdx(game.quality) <= 0) return lowFpsReset(H);
+    if (drsActive(game) && !(game._drs && game._drs.scale <= game.gfx.dprMin + 1e-3))
+      return lowFpsReset(H);
+    const fps = lowFpsStep(H, frameMs, tuning(game.perfProfile?.device).hintFps);
+    if (fps == null) return;
+    const to = lowFpsTarget(game.quality, game.perfProfile);
+    if (!to) return;
+    this._hintShown = true;
     game.hud.toast(
-      `${why}，下次開啟會直接用這個畫質；到設定再點一次「自動」可重新偵測`,
-      'good',
-      4200
+      `畫面偏卡（${Math.round(fps)} fps），建議到「設定 → 畫質」調成「${Q_NAME[to]}」`,
+      'bad',
+      6000
     );
   }
 
@@ -264,6 +243,7 @@ export class GameLoop {
     if (!QUALITY.includes(q) || q === game.quality) return;
     const prev = game.gfx;
     game.quality = q;
+    if (this._hint) lowFpsReset(this._hint); // a new level: the low-FPS count starts again
     game.gfx = game.resolveGfx();
     this.applyDisplay(prev);
   }
@@ -339,7 +319,7 @@ export class GameLoop {
     bench?.frameStart(now);
     if (game.state === 'play') {
       this.dynamicResolution(now - game.last);
-      this.autoQuality(now - game.last);
+      this.lowFpsHint(now - game.last);
     }
     const dt = Math.min(0.05, (now - game.last) / 1000);
     game.last = now;

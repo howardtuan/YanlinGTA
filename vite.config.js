@@ -162,6 +162,38 @@ function manifestLinkPlugin() {
   };
 }
 
+// 資管學堂的 Python（pyodide，src/systems/minigames/Learn.js）自託管在 vendor/pyodide/，不從 CDN 載入（#488）。
+// 來源是 npm 套件 pyodide（版本鎖在 package.json），只放執行需要的核心檔（課程只用標準函式庫，不需要額外套件）：
+// build 時複製到 dist/vendor/pyodide/，npm run dev 時從 node_modules/pyodide 直接提供同一個網址。
+const PYODIDE_DIR = path.join(ROOT, 'node_modules', 'pyodide');
+const PYODIDE_FILES = {
+  'pyodide.js': 'text/javascript; charset=utf-8',
+  'pyodide.asm.js': 'text/javascript; charset=utf-8',
+  'pyodide.asm.wasm': 'application/wasm',
+  'python_stdlib.zip': 'application/zip',
+  'pyodide-lock.json': 'application/json; charset=utf-8',
+};
+function pyodidePlugin() {
+  return {
+    name: 'pyodide-self-host',
+    configureServer(server) {
+      server.middlewares.use('/vendor/pyodide/', (req, res, next) => {
+        const name = new URL(req.url, 'http://localhost').pathname.replace(/^\//, '');
+        const type = Object.hasOwn(PYODIDE_FILES, name) ? PYODIDE_FILES[name] : null;
+        if (!type) return next();
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
+        fs.createReadStream(path.join(PYODIDE_DIR, name)).pipe(res);
+      });
+    },
+    closeBundle() {
+      const dest = path.resolve(ROOT, 'dist', 'vendor', 'pyodide');
+      fs.mkdirSync(dest, { recursive: true });
+      for (const name of Object.keys(PYODIDE_FILES))
+        fs.copyFileSync(path.join(PYODIDE_DIR, name), path.join(dest, name));
+    },
+  };
+}
+
 // Copy static game data to dist on build
 function staticAssetsPlugin() {
   return {
@@ -208,7 +240,13 @@ function staticAssetsPlugin() {
 export default defineConfig({
   root: '.',
   base: './',
-  plugins: [wasm(), npcDashboardPlugin(), manifestLinkPlugin(), staticAssetsPlugin()],
+  plugins: [
+    wasm(),
+    npcDashboardPlugin(),
+    pyodidePlugin(),
+    manifestLinkPlugin(),
+    staticAssetsPlugin(),
+  ],
   server: {
     port: 5173,
     host: '0.0.0.0',

@@ -1,6 +1,6 @@
 // 「資管學堂」：彥霖電腦（和系館電腦教室）桌面上的線上學習網站，兩門課：Python 入門、MySQL 入門。
 // 每一課有說明、範例和一題練習；練習在網頁裡真的執行再自動批改：
-//  - Python：Pyodide（CPython 編成 WebAssembly）跑在背景 Web Worker 裡，第一次執行時才從 CDN 載入（約 10 秒），
+//  - Python：Pyodide（CPython 編成 WebAssembly）跑在背景 Web Worker 裡，第一次執行時才從本站 vendor/pyodide/ 載入（約 10 秒），
 //    超過 10 秒沒跑完（多半是無窮迴圈）就把 Worker 停掉重開。批改方式是比對印出來的結果，有些題目還要求用到某個語法。
 //  - MySQL：sql.js（SQLite 編成 WebAssembly），同樣第一次才載入。每次執行都從一份全新的範例資料庫開始
 //    （students、candidates、votes 三張表），練習只用 MySQL 和 SQLite 寫法相同的語法。
@@ -12,8 +12,11 @@ const esc = (t) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]
   );
 const KEY = 'yanlinGTA.learn.v1';
-const PY_URL = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
-const SQL_URL = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/';
+// 兩個引擎都從自己的網站載入，不經第三方 CDN（#488）：
+//  - pyodide 0.26.4（npm 套件 pyodide）：build 時由 vite.config.js 複製核心檔到 dist/vendor/pyodide/，npm run dev 由同一個
+//    plugin 從 node_modules/pyodide 提供。Worker 是 blob: 網址，所以要給它完整網址（相對於遊戲頁）。
+//  - sql.js 1.10.3（npm 套件 sql.js）：Vite 打包成獨立 chunk，wasm 放 dist/assets/，第一次用到才下載。
+const pyBaseUrl = () => new URL('vendor/pyodide/', document.baseURI).href;
 
 // ---------------------------------------------------------------- courses (content in src/systems/minigames/LearnCourses.js, lazy-loaded)
 let coursesCache = null;
@@ -82,8 +85,9 @@ let pyW = null,
 const pyWait = new Map();
 function pyWorker() {
   if (pyW) return pyReady;
-  const src = `importScripts('${PY_URL}pyodide.js');
-let py; const ready = loadPyodide({ indexURL: '${PY_URL}' }).then(p => { py = p; postMessage({ ready: true }); }, e => postMessage({ fail: String(e) }));
+  const PY_URL = pyBaseUrl();
+  const src = `importScripts(${JSON.stringify(`${PY_URL}pyodide.js`)});
+let py; const ready = loadPyodide({ indexURL: ${JSON.stringify(PY_URL)} }).then(p => { py = p; postMessage({ ready: true }); }, e => postMessage({ fail: String(e) }));
 onmessage = async (e) => {
   await ready; let out = '';
   // raw writes (not line-batched), so text printed without a newline (print(x, end=" ")) shows up too
@@ -148,16 +152,12 @@ function pyErr(e) {
 let SQL = null;
 export function sqlEngine() {
   if (SQL) return SQL;
-  SQL = new Promise((ok, bad) => {
-    const s = document.createElement('script');
-    s.src = `${SQL_URL}sql-wasm.js`;
-    s.onload = () => window.initSqlJs({ locateFile: (f) => SQL_URL + f }).then(ok, bad);
-    s.onerror = () => {
+  SQL = Promise.all([import('sql.js/dist/sql-wasm.js'), import('sql.js/dist/sql-wasm.wasm?url')])
+    .then(([m, wasm]) => (m.default || m)({ locateFile: () => wasm.default }))
+    .catch(() => {
       SQL = null;
-      bad(new Error('載入失敗'));
-    };
-    document.head.appendChild(s);
-  });
+      throw new Error('載入失敗');
+    });
   return SQL;
 }
 // run statements on a fresh copy of the practice database: { res: last result set or null, err, changes }

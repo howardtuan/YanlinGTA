@@ -61,9 +61,20 @@ for (const need of [
   'sitemap.xml',
   'robots.txt',
   'llms.txt',
+  // 資管學堂的 Python（pyodide）自託管，不從 CDN 載入（#488；vite.config.js staticAssetsPlugin 從 node_modules 複製）
+  'vendor/pyodide/pyodide.js',
+  'vendor/pyodide/pyodide.asm.js',
+  'vendor/pyodide/pyodide.asm.wasm',
+  'vendor/pyodide/python_stdlib.zip',
+  'vendor/pyodide/pyodide-lock.json',
 ]) {
   if (!fs.existsSync(path.join(dist, need))) problems.push(`${need} is missing from dist/`);
 }
+// sql.js（資管學堂 SQL、偵探模式）打包進 dist/assets/，檔名帶內容雜湊（#488）
+const assetsDir = path.join(dist, 'assets');
+const assetFiles = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
+if (!assetFiles.some((f) => /^sql-wasm-[\w-]+\.wasm$/.test(f)))
+  problems.push('sql.js WebAssembly (assets/sql-wasm-<hash>.wasm) is missing from dist/');
 
 if (problems.length) {
   console.error(`check_dist: ${problems.length} problem(s) in ${dist}`);

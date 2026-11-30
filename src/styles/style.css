@@ -5429,6 +5429,19 @@ kbd.pb-nin.pb-face {
   font-weight: 800;
   cursor: pointer;
 }
+.br-block {
+  width: min(480px, 100%);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fdecec;
+  color: #b3202a;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.br-block.hidden {
+  display: none;
+}
 .br-tiles {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

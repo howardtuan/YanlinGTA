@@ -80,6 +80,7 @@
 
 1. **內建桌面應用程式**：
    - **🌐 瀏覽器**：內建中原大學維基、OSM／Google 地圖等書籤，支援輸入網址或維基搜尋以 `iframe` 載入；對禁止嵌入之外部網站提供 `↗` 開新分頁按鈕，關閉視窗時自動將 `iframe` 重設為 `about:blank` 停止背景影音。
+     - **安全沙盒（#487）**：`iframe` 帶 `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"`（不給 `allow-top-navigation`，網頁不能把整個遊戲分頁導走）。因為 `allow-scripts` 與 `allow-same-origin` 同時開啟只對其他來源安全，**本站網址（與遊戲頁同源，或 `yanlin-gta.com` / `www.yanlin-gta.com`）一律不載入**，留在首頁並顯示「🚫 為了安全，遊戲內的電腦不能開啟本站（遊戲網站）的網址」。
    - **📝 記事本**：即時字數統計並隨主存檔自動保存。
    - **🎨 小畫家**：10 色畫筆與三段粗細，點擊「📷 存到手機相簿」直接寫入 `Phone.photos`。
    - **🧮 小算盤 / 💣 踩地雷（9×9，10 顆雷） / 📊 競選後台 / 📈 靈感股（寬版看盤） / 📰 PYtoday（雙欄閱讀） / 🏆 隱藏成就（雙欄，影片大螢幕播放）**。

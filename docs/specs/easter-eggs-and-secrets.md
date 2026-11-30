@@ -11,7 +11,7 @@
 
 1. **隱藏指令 `PYL`（不分大小寫）**：
    - 於任一電腦（彥霖舊家、力行 276 筆電、資管系館 101／301 教室）開啟「終端機」，在一般模式輸入 `PYL`（或 `pyl`），**刻意不列於 `help` 指令清單中**。
-   - 觸發效果：立即關閉電腦桌面並呼叫 `MenuManager.openVideo()`，全螢幕彈出 `#video` 嵌入播放隱藏彩蛋影片（`https://www.youtube-nocookie.com/embed/-AiDMXovNmA?autoplay=1&rel=0&playsinline=1`），同時自動壓低背景音樂（`audio.duck(true)`）、關閉引擎聲，並在 `videoOpen === true` 期間暫停背後 3D 場景渲染；關閉影片（或按手把 `B`/`Start`）即恢復音量與滑鼠鎖定。
+   - 觸發效果：立即關閉電腦桌面並呼叫 `MenuManager.openVideo()`，全螢幕彈出 `#video` 嵌入播放隱藏彩蛋影片（`https://www.youtube-nocookie.com/embed/-AiDMXovNmA?autoplay=1&rel=0&playsinline=1`；`#videoFrame` 帶 `sandbox="allow-scripts allow-same-origin allow-presentation"`，影片不能導走遊戲分頁，#487），同時自動壓低背景音樂（`audio.duck(true)`）、關閉引擎聲，並在 `videoOpen === true` 期間暫停背後 3D 場景渲染；關閉影片（或按手把 `B`/`Start`）即恢復音量與滑鼠鎖定。
 2. **隱藏指令 `mamba` / `mamba out`（喚回／隱藏勞大）**：
    - 遊戲預設由「彥霖航空機長」駕駛直升機，勞大預設隱藏（聊天室收於 `Phone._stash`、定位 App 不顯示、開關存於獨立 `localStorage` `yanlinGTA.laoda`）。
    - 於終端機輸入 `mamba` 立即叫回勞大取代機長並同步切換模型與聊天室；輸入 `mamba out` 再次藏回（兩者皆刻意不列於 `help`；勞大未叫出時輸入 `mamba out` 視為未知指令）。

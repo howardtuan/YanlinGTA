@@ -252,6 +252,10 @@ flowchart TD
 3. **`e2e.yml`（端對端劇本走查）**：
    - 只支援手動觸發（`workflow_dispatch`，沒有排程），在虛擬無頭瀏覽器中自動跑完主線劇情。
 
+> **第三方 Actions 一律鎖定 commit SHA（#488）**：工作流程裡每個 `uses:` 都寫完整 40 字元 commit SHA，行尾註解版本號（例如 `actions/checkout@<sha> # v7.0.1`），不用 `@v7` 這類浮動標籤，避免上游標籤被改或帳號遭入侵時把惡意程式帶進 CI 與部署。`tests/arch/supply-chain.test.js` 會擋下沒鎖 SHA 的 `uses:`。升級時先查出新版標籤指向的 commit（例如 `git ls-remote --tags https://github.com/actions/checkout`，取 `refs/tags/v7^{}` 那一行），再同時更新 SHA 與註解。
+>
+> **執行期不從 CDN 載入程式**：資管學堂的 sql.js 由 Vite 打包（`assets/sql-wasm-<雜湊>.wasm`），Pyodide 核心檔在 build 時由 `vite.config.js` `pyodidePlugin` 從 `node_modules/pyodide` 複製到 `dist/vendor/pyodide/`（約 13.8 MB，玩家第一次執行 Python 時才下載）；`check_dist.mjs` 會確認兩者都在 `dist/` 裡。
+
 ---
 
 ## 六、 常見部署疑難排解 (Troubleshooting)

@@ -84,7 +84,7 @@
    - **📝 記事本**：即時字數統計並隨主存檔自動保存。
    - **🎨 小畫家**：10 色畫筆與三段粗細，點擊「📷 存到手機相簿」直接寫入 `Phone.photos`。
    - **🧮 小算盤 / 💣 踩地雷（9×9，10 顆雷） / 📊 競選後台 / 📈 靈感股（寬版看盤） / 📰 PYtoday（雙欄閱讀） / 🏆 隱藏成就（雙欄，影片大螢幕播放）**。
-   - **🎓 資管學堂（`Learn.js` / `LearnCourses.js`）**：內建「Python 入門」（9 章）、「MySQL 入門」（9 章）與「AI Agent 入門」（10 章）共 **28 章**互動課程，透過 Web Worker **Pyodide** 與 **sql.js** 於瀏覽器端真實執行程式碼並自動批改，進度獨立存於 `localStorage`（`yanlinGTA.learn.v1`）。
+   - **🎓 資管學堂（`Learn.js` / `LearnCourses.js`）**：內建「Python 入門」（9 章）、「MySQL 入門」（9 章）與「AI Agent 入門」（10 章）共 **28 章**互動課程，透過 Web Worker **Pyodide** 與 **sql.js** 於瀏覽器端真實執行程式碼並自動批改（兩個引擎都從本站載入、不經第三方 CDN：Pyodide 0.26.4 核心檔自託管於 `vendor/pyodide/`，sql.js 1.10.3 由 Vite 打包成獨立 chunk 與 `assets/sql-wasm-<雜湊>.wasm`，皆在第一次執行時才下載，#488），進度獨立存於 `localStorage`（`yanlinGTA.learn.v1`）。
    - **🕵️ 案件檔案 / 🧩 Two Sum**：連動 SQL 偵探模式與霍華德支線（詳見 [`missions-and-quests.md`](missions-and-quests.md)）。
 2. **💻 終端機一般模式指令全表（`YanlinOS [版本 34.0.2026]`，支援 `↑`/`↓` 歷史紀錄）**：
    | 指令 | 功能說明 |

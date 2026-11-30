@@ -1,0 +1,23 @@
+# 高風險與核心契約路徑（#488）：改到這些檔案的 PR 會自動請下列 owner 審核。
+# 之後 Ruleset 開啟 require_code_owner_review 時，需由其中一位核准才能合併。
+# 規則由上而下比對，最後一條符合的規則生效；這裡每條規則的 owner 都相同。
+
+# CI/CD、容器與建置設定
+/.github/workflows/*                   @howardtuan @hank1224
+/Dockerfile                            @howardtuan @hank1224
+/docker/*                              @howardtuan @hank1224
+/vite.config.js                        @howardtuan @hank1224
+/package*.json                         @howardtuan @hank1224
+
+# 協作規範與架構守門
+/AGENT.md                              @howardtuan @hank1224
+/tests/arch/*                          @howardtuan @hank1224
+/.github/pull_request_template.md      @howardtuan @hank1224
+/.github/CODEOWNERS                    @howardtuan @hank1224
+
+# 存檔、任務、連線對戰與載入外部內容的模組
+/src/systems/SaveSystem.js             @howardtuan @hank1224
+/src/systems/MissionSystem.js          @howardtuan @hank1224
+/src/systems/mahjong/Net.js            @howardtuan @hank1224
+/src/systems/minigames/Learn.js        @howardtuan @hank1224
+/src/ui/PC.js                          @howardtuan @hank1224

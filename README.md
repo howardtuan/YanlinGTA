@@ -100,9 +100,11 @@
 
 ## 📄 授權與來源聲明
 
+- 本專案程式碼以 [MIT License](LICENSE) 釋出。MIT 只涵蓋程式碼；地圖與地形資料、音效、照片、真人角色形象與第三方店家／品牌名稱不在此限，依下列各來源的授權條款，或屬各自權利人。
 - 地圖資料 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，ODbL 授權。
 - 地形資料：內政部 20m 網格數值地形模型（DTM），依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用。
 - 3D 渲染庫 [Three.js](https://threejs.org/) 採用 MIT 授權；物理引擎 [Rapier](https://rapier.rs/) 採用 Apache-2.0 授權。
+- 資管學堂的 SQL 引擎 [sql.js](https://github.com/sql-js/sql.js)（內含 SQLite）採用 MIT 授權，打包在網站內；Python 執行環境 [Pyodide](https://pyodide.org/)（npm 套件標示 Apache-2.0 授權，內含的 CPython 採 PSF 授權）自託管於 `vendor/pyodide/`，兩者都不經第三方 CDN 載入。
 - 麻將洗牌實錄音效（`assets/sfx/mj_shuffle.m4a`）取材自 [Freesound #709628](https://freesound.org/people/Xena123457/sounds/709628/)（CC0 公有領域）；火車行駛聲（`assets/sfx/train_run.m4a`，取自 [Freesound #502935](https://freesound.org/people/Fission9/sounds/502935/) 中段並做成循環）與平交道警鈴（`assets/sfx/crossing_bell.m4a`，[Freesound #650317](https://freesound.org/people/JotrainG/sounds/650317/)）皆為 CC0 公有領域；其餘錄音音效由 Stable Audio Open 於本機生成。
 - 火車班表取自臺鐵開放資料「[鐵路時刻表](https://data.gov.tw/dataset/6138)」，依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用（`tools/train_timetable.mjs` 產生 `src/entities/TrainTimetable.js`）。
 - 市區公車 155、156、167、167A 的站序、站點座標與發車時刻取自[桃園市公車動態資訊系統](https://ebus.tycg.gov.tw/ebus)（2026-11-25 平日資料，寫在 `src/systems/BusRoutes.js`），票價依[桃園市政府公告](https://travel.tycg.gov.tw/file/3943)；公車外觀為自製，不使用任何客運公司商標。

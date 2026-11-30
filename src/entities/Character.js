@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildSkinnedBody, torsoProfile } from './BodyMesh.js';
+import { buildSkinnedBody, mergeRigidParts, torsoProfile } from './BodyMesh.js';
 import { buildHat } from './Hats.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sampleAnthropometry, BASE_HEIGHT, RIDER_MASS } from '../physics/ImpactPhysics.js';
@@ -750,7 +750,10 @@ function mergeHead(head, skip) {
     if (list.length < 2) continue;
     const geos = list.map((o) => {
       _rel.multiplyMatrices(_inv, o.matrixWorld);
-      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      // indexed (a part without an index gets one in order): the same triangles as non-indexed copies, with the shared
+      // vertices stored once — a head is 3–5× fewer vertices this way (#483: they are skinned now, each one bigger)
+      const g = o.geometry.clone();
+      if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
       for (const k of Object.keys(g.attributes))
         if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
       return g.applyMatrix4(_rel);
@@ -2123,6 +2126,11 @@ export function createCharacter(opts = {}) {
       details.push(o);
     }
   });
+  // the plain rigid parts (head, hands, shoes, bag, jacket, hat …) are drawn with the skinned body: about 4 draws per
+  // person close up instead of 10–25, the same figure in every pose (#483, src/entities/BodyMesh.js mergeRigidParts).
+  // opts.mergeParts false keeps them apart (tests/unit/character-batching.test.js compares the two)
+  if (bodyMesh && opts.mergeParts !== false)
+    mergeRigidParts({ root, bodyMesh, details }, new Set(lids));
   const ch = {
     root,
     body,

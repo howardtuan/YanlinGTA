@@ -5,8 +5,43 @@
 // there are no ball joints any more. Clothes are vertex colours (shirt with a sleeve hem, trousers or shorts
 // with socks); the head, hands and shoes stay rigid parts on their pivots. One draw call per body.
 import * as THREE from 'three';
+import { tinyCaster } from '../graphics/ShadowFix.js';
 
-const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+// Roughness and metalness per vertex (attribute surf = [roughness, metalness]): the rigid parts merged into a body
+// (mergeRigidParts: hair 0.45, shoes 0.6, a leather jacket 0.32 / 0.12, a zip 0.22 / 0.9 …) keep their own surface
+// while sharing this one material with the body's own vertices (0.82 / 0). Chained after the material's onBeforeCompile,
+// with a program of its own.
+function surfaceMat(m) {
+  const prev = m.onBeforeCompile,
+    key = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 surf;\nvarying vec2 vSurf;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvSurf = surf;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSurf;')
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\n\troughnessFactor = vSurf.x;'
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\n\tmetalnessFactor = vSurf.y;'
+      );
+  };
+  m.customProgramCacheKey = () => `${key.call(m)}|surf`;
+  return m;
+}
+const MAT = surfaceMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }));
+const surfAttr = (n, rough, metal) => {
+  const a = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    a[i * 2] = rough;
+    a[i * 2 + 1] = metal;
+  }
+  return new THREE.Float32BufferAttribute(a, 2);
+};
 const N = 14; // segments around every section
 
 // rings: [{ y, rx, rz, cx, cz, e, w: [[bone, weight], …], col }] in ascending y; caps close both ends
@@ -493,7 +528,10 @@ export function buildSkinnedBody(ch, o) {
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(out.sw, 4));
   g.setIndex(out.idx);
   g.computeVertexNormals();
-  const col = g.attributes.color; // THREE.Color already holds linear values, as vertex colours expect
+  g.setAttribute('surf', surfAttr(out.ref.length, MAT.roughness, MAT.metalness));
+  // THREE.Color already holds linear values, as vertex colours expect. body: the geometry drawn now (mergeRigidParts
+  // swaps in a bigger one) and, per vertex, the colour it was made in (ref: a recolour looks these up) and its baked shade
+  const body = { g, ref: out.ref, ao: out.ao };
   // o.camo (YeeMing's army uniform, src/entities/npcs/Yeeming.js): the shirt and trousers become woodland camouflage — blotches from
   // a smooth noise of the bind-pose vertex position, in four colours (the vertex colours blend into soft patches)
   const camoBottom = bk === 'camo';
@@ -525,15 +563,13 @@ export function buildSkinnedBody(ch, o) {
     return _w.copy(shirt).lerp(washed, Math.min(1, Math.max(0, (n + 0.6) / 2.2)));
   };
   const paint = (over) => {
-    for (let i = 0; i < col.count; i++) {
-      let c = over.get(out.ref[i]) || out.ref[i];
-      const k = out.ao[i];
-      if (washed && !over.has(shirt) && out.ref[i] === shirt) c = washAt(i);
-      if (
-        CAMO &&
-        !over.has(out.ref[i]) &&
-        ((out.ref[i] === shirt && !camoBottom) || out.ref[i] === bottom)
-      )
+    const col = body.g.attributes.color,
+      { ref, ao } = body;
+    for (let i = 0; i < ref.length; i++) {
+      let c = over.get(ref[i]) || ref[i];
+      const k = ao[i];
+      if (washed && !over.has(shirt) && ref[i] === shirt) c = washAt(i);
+      if (CAMO && !over.has(ref[i]) && ((ref[i] === shirt && !camoBottom) || ref[i] === bottom))
         c = camoAt(i);
       col.setXYZ(i, c.r * k, c.g * k, c.b * k);
     }
@@ -548,6 +584,7 @@ export function buildSkinnedBody(ch, o) {
   // person got a long neck, a short one a head sunk into the shoulders
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(bones), mesh.matrixWorld);
+  mesh.userData.body = body;
   // recolour (e.g. a crew shirt): map = { shirt, bottom }; {} restores the original clothes
   mesh.userData.recolor = (map) => {
     const over = new Map();
@@ -562,4 +599,229 @@ export function buildSkinnedBody(ch, o) {
     paint(over);
   };
   return mesh;
+}
+
+// ---- the rigid parts into the skinned body (#483) ----
+// A figure's head (merged per material by mergeHead in src/entities/Character.js), hands, shoes, bag, jacket, hat … are
+// plain meshes hanging off its joints, each drawn on its own: 10–25 draws per person, many of them again in the sun's
+// shadow. Here every plain part (one opaque untextured MeshStandardMaterial) becomes skinned geometry with all its weight
+// on the object it hangs from (its parent: a joint the skeleton didn't have yet — a finger, a hat — becomes a bone), so
+// it moves exactly as before in any pose, animation or ragdoll, but is drawn with the body. Its colour goes into the
+// vertex colours, its roughness / metalness into `surf` (surfaceMat). They come out as the parts were drawn: with the
+// body (casts a shadow), as one mesh of the small casters (shoes, soles, hands …: below high quality the shadow pass
+// skips casters that small, src/graphics/ShadowFix.js tinyCaster — merged into the body they would suddenly cast), as
+// one details mesh (no shadow, hidden at distance by ch.setDetail) and as one more without a shadow (a hat).
+// Everything else stays as it is: textured or see-through parts (prints, logos, lenses), skip (the eyelids: they
+// blink), hidden ones, meshes with things hanging off them.
+const BASE_COMPILE = THREE.Material.prototype.onBeforeCompile;
+const BASE_RENDER = THREE.Object3D.prototype.onBeforeRender;
+const NO_MAPS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'alphaMap',
+  'emissiveMap',
+  'aoMap',
+  'lightMap',
+  'bumpMap',
+  'displacementMap',
+  'envMap',
+];
+function plainPart(o, body) {
+  const m = o.material,
+    g = o.geometry;
+  return (
+    o.isMesh &&
+    !o.isSkinnedMesh &&
+    !o.isInstancedMesh &&
+    !Array.isArray(m) &&
+    m.type === 'MeshStandardMaterial' &&
+    !m.vertexColors &&
+    NO_MAPS.every((k) => !m[k]) &&
+    (m.emissive.getHex() === 0 || m.emissiveIntensity === 0) &&
+    !m.transparent &&
+    m.opacity === 1 &&
+    m.alphaTest === 0 &&
+    m.side === THREE.FrontSide &&
+    !m.flatShading &&
+    !m.wireframe &&
+    m.depthTest &&
+    m.depthWrite &&
+    m.colorWrite &&
+    !m.polygonOffset &&
+    m.blending === THREE.NormalBlending &&
+    m.toneMapped &&
+    m.fog &&
+    m.envMapIntensity === MAT.envMapIntensity &&
+    m.onBeforeCompile === BASE_COMPILE &&
+    o.onBeforeRender === BASE_RENDER &&
+    o.renderOrder === 0 &&
+    o.receiveShadow === body.receiveShadow &&
+    o.layers.mask === body.layers.mask &&
+    // a mirrored part (negative scale) is drawn with its faces flipped by three.js; baked into the body it would not be
+    o.matrixWorld.determinant() > 0 &&
+    !o.children.length &&
+    !g.morphAttributes.position &&
+    g.drawRange.start === 0 &&
+    g.drawRange.count === Infinity &&
+    !!g.attributes.position &&
+    !!g.attributes.normal
+  );
+}
+const _m = new THREE.Matrix4(),
+  _n = new THREE.Matrix3(),
+  _p = new THREE.Vector3();
+// parts -> arrays in the body's bind space (the figure still stands in the pose it was bound in)
+function bake(parts, toBind, boneOf) {
+  const a = { pos: [], nor: [], col: [], surf: [], si: [], sw: [], idx: [] };
+  for (const o of parts) {
+    const g = o.geometry,
+      pos = g.attributes.position,
+      nor = g.attributes.normal,
+      m = o.material,
+      bone = boneOf(o),
+      base = a.pos.length / 3;
+    _m.multiplyMatrices(toBind, o.matrixWorld);
+    _n.getNormalMatrix(_m);
+    const c = m.color;
+    for (let i = 0; i < pos.count; i++) {
+      _p.fromBufferAttribute(pos, i).applyMatrix4(_m);
+      a.pos.push(_p.x, _p.y, _p.z);
+      _p.fromBufferAttribute(nor, i).applyMatrix3(_n).normalize();
+      a.nor.push(_p.x, _p.y, _p.z);
+      a.col.push(c.r, c.g, c.b);
+      a.surf.push(m.roughness, m.metalness);
+      a.si.push(bone, 0, 0, 0);
+      a.sw.push(1, 0, 0, 0);
+    }
+    const n = g.index ? g.index.count : pos.count;
+    for (let i = 0; i < n; i++) a.idx.push(base + (g.index ? g.index.getX(i) : i));
+  }
+  return a;
+}
+// 0..1 values as normalized 16-bit integers (half the bytes of floats; the step, 1/65535, is far below what shows on
+// screen). sumTo1: skin weights — the largest of each four takes the rounding so they still add up to exactly 1
+function unorm16(values, itemSize, sumTo1 = false) {
+  const q = new Uint16Array(values.length);
+  for (let i = 0; i < values.length; i++) q[i] = Math.round(values[i] * 65535);
+  if (sumTo1)
+    for (let i = 0; i < q.length; i += itemSize) {
+      let sum = 0,
+        top = i;
+      for (let k = i; k < i + itemSize; k++) {
+        sum += q[k];
+        if (q[k] > q[top]) top = k;
+      }
+      q[top] += 65535 - sum;
+    }
+  return new THREE.Uint16BufferAttribute(q, itemSize, true);
+}
+// a merged figure's geometry, compact: position and normal as floats, colour, surface and skin weights as 16-bit
+// fractions, bone indices as bytes — about 46 bytes a vertex instead of 64
+function geometryOf(a) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nor, 3));
+  g.setAttribute('color', unorm16(a.col, 3));
+  g.setAttribute('surf', unorm16(a.surf, 2));
+  // bone indices fit a byte (a figure has 13 joints, the hero's fingers make it ~40)
+  let top = 0;
+  for (const b of a.si) if (b > top) top = b;
+  g.setAttribute(
+    'skinIndex',
+    top < 256 ? new THREE.Uint8BufferAttribute(a.si, 4) : new THREE.Uint16BufferAttribute(a.si, 4)
+  );
+  g.setAttribute('skinWeight', unorm16(a.sw, 4, true));
+  g.setIndex(a.idx);
+  g.computeBoundingSphere();
+  return g;
+}
+// the body's own arrays followed by the parts'
+function appendTo(g, a) {
+  const out = { pos: [], nor: [], col: [], surf: [], si: [], sw: [], idx: [] };
+  const take = (name, key) => {
+    const at = g.attributes[name],
+      n = at.count * at.itemSize;
+    for (let i = 0; i < n; i++)
+      out[key].push(
+        at.normalized ? THREE.MathUtils.denormalize(at.array[i], at.array) : at.array[i]
+      );
+    for (const v of a[key]) out[key].push(v);
+  };
+  take('position', 'pos');
+  take('normal', 'nor');
+  take('color', 'col');
+  take('surf', 'surf');
+  take('skinIndex', 'si');
+  take('skinWeight', 'sw');
+  const n = g.attributes.position.count;
+  for (const i of g.index.array) out.idx.push(i);
+  for (const i of a.idx) out.idx.push(i + n);
+  return geometryOf(out);
+}
+
+// ch: { root, bodyMesh, details } (details is the figure's own array: ch.setDetail shows / hides what is in it);
+// skip: meshes that must stay as they are
+export function mergeRigidParts(ch, skip = new Set()) {
+  const mesh = ch.bodyMesh,
+    body = mesh?.userData.body;
+  if (!body) return;
+  const { root, details } = ch;
+  root.updateMatrixWorld(true);
+  const isDetail = new Set(details);
+  const lists = { body: [], tiny: [], detail: [], flat: [] };
+  root.traverse((o) => {
+    if (o === mesh || skip.has(o) || !plainPart(o, mesh)) return;
+    for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return;
+    if (isDetail.has(o)) {
+      if (!o.castShadow) lists.detail.push(o);
+    } else if (!o.castShadow) lists.flat.push(o);
+    else lists[tinyCaster(o) ? 'tiny' : 'body'].push(o);
+  });
+  for (const k of ['tiny', 'detail', 'flat']) if (lists[k].length < 2) lists[k].length = 0; // one for one: no gain
+  const all = [...lists.body, ...lists.tiny, ...lists.detail, ...lists.flat];
+  if (!all.length) return;
+  // a part moves with what it hangs from: that is its bone
+  const bones = mesh.skeleton.bones.slice(),
+    index = new Map(bones.map((b, i) => [b, i]));
+  for (const o of all)
+    if (!index.has(o.parent)) {
+      index.set(o.parent, bones.length);
+      bones.push(o.parent);
+    }
+  const old = mesh.skeleton;
+  const skeleton = new THREE.Skeleton(bones); // inverses from the bones as they stand: the pose the body was bound in
+  const toBind = new THREE.Matrix4().copy(mesh.matrixWorld).invert(),
+    boneOf = (o) => index.get(o.parent);
+  if (lists.body.length) {
+    const a = bake(lists.body, toBind, boneOf);
+    const g = appendTo(body.g, a);
+    body.g.dispose();
+    body.g = mesh.geometry = g; // a recolour repaints the body's own vertices (body.ref); the parts keep their colours
+  }
+  mesh.bind(skeleton, mesh.matrixWorld);
+  mesh.boundingSphere = mesh.boundingBox = null;
+  old.dispose();
+  for (const [list, kind] of [
+    [lists.tiny, 'tiny'],
+    [lists.detail, 'detail'],
+    [lists.flat, 'flat'],
+  ]) {
+    if (!list.length) continue;
+    const sm = new THREE.SkinnedMesh(geometryOf(bake(list, toBind, boneOf)), MAT);
+    sm.castShadow = kind === 'tiny';
+    sm.userData.tinyCaster = kind === 'tiny';
+    sm.userData.merged = true; // its own geometry: Character.js ch.dispose frees it
+    root.add(sm);
+    sm.updateMatrixWorld(true);
+    sm.bind(skeleton, sm.matrixWorld);
+    if (kind === 'detail') details.push(sm);
+  }
+  for (const o of all) {
+    o.parent.remove(o);
+    if (o.userData.merged) o.geometry.dispose(); // a merged head part's own geometry; shared ones stay
+    const i = details.indexOf(o);
+    if (i >= 0) details.splice(i, 1);
+  }
 }

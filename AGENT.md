@@ -93,6 +93,8 @@ gh pr merge <PR編號或URL> --repo howardtuan/YanlinGTA --auto --merge
 | :--- | :--- | :--- |
 | **Branch** | `<白名單前綴>/<topic>`（全小寫 kebab-case） | `feat/new-minigame`、`fix/save-fallback`、`docs/update-guide` |
 | **Commit Message** | `<type>(<scope>): <繁體中文或英文簡述>`（Conventional Commits） | `feat(systems): 新增小遊戲計分機制`、`fix(save): handle corrupt data` |
+| **PR Title** | `<type>(<scope>): <簡述>`（關聯單號置於句尾括號） | `fix(security): 修補 iframe 沙盒（#487）` |
+| **Issue Title** | `[<領域>/<子領域>] <簡述>`；母單用 `[總追蹤 <領域>] <簡述>` | `[Perf/Render] ...`、`[總追蹤 Governance] ...` |
 | **`src/` 模組檔名** | `PascalCase.js`（核心類別與業務模組） | `GameLoop.js`、`MissionSystem.js`、`VehPhysics.js` |
 | **`tools/` 腳本檔名** | `snake_case`（開發與檢核腳本） | `check_wasm.mjs`、`build_map.py` |
 | **`docs/` 文件與目錄** | 小寫 `kebab-case` | `developer-guide.md`、`missions-and-quests.md` |

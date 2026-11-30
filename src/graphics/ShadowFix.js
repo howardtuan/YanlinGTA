@@ -20,7 +20,10 @@ const needsOwn = (m) =>
   (m.clippingPlanes && m.clippingPlanes.length);
 
 const TINY = 0.15; // bounding-sphere radius (m)
-function tiny(o) {
+// a caster that skips the shadow pass below high quality. userData.tinyCaster: a figure's small parts merged into one
+// skinned mesh (src/entities/BodyMesh.js mergeRigidParts) — each of them was tiny on its own, together they are not
+export function tinyCaster(o) {
+  if (o.userData.tinyCaster) return true;
   if (o.isInstancedMesh || !o.geometry) return false;
   const g = o.geometry;
   if (!g.boundingSphere) g.computeBoundingSphere();
@@ -36,7 +39,7 @@ function tag(o, skipTiny) {
     return;
   }
   if (!o.castShadow) return;
-  if (skipTiny && tiny(o)) {
+  if (skipTiny && tinyCaster(o)) {
     o.castShadow = false;
     o.userData.tinyShadow = true;
     return;

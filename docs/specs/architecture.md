@@ -206,6 +206,7 @@ sequenceDiagram
    - **只更新看得見的世界矩陣（`src/graphics/VisibleMatrices.js`）**：`scene.updateMatrixWorld` 改為不進入 `visible === false` 的子樹（場景約 1.15 萬個節點中約三分之二在隱藏祖先底下：範圍外人車、車輛遠近 LOD、遠處家具與室內），重新顯示的那一幀強制重算整棵子樹；`updateWorldMatrix()` / `getWorldPosition()` 等顯式路徑不變。桌機實測每幀 `1.19 ms → 0.27 ms`。
    - **PMREM 重烘節流（`SkySystem`）**：`envMode: pmrem` 時天空環境貼圖改用較粗的太陽高度／夜晚／夕陽分級（`envKey`）並至少間隔 `8 秒`（`ENV_MIN_GAP`；時鐘每 4 秒走 1 分鐘，天色變化中約半分鐘一次，穩定的白天或夜晚不重烘），時鐘大跳躍（睡覺、benchmark 換段）則立即重烘，避免手機上每幾秒一次的百毫秒掉幀。
    - **重型子系統按需動態分包（`import()`）**：277 麻將 3D 場景與連線（`MahjongScene.js` / `P2P.js` + `trystero`）、資管學堂課程題庫（`LearnCourses.js`）與地圖外林口體育館（`Arena.js`；純座標票區常數抽離至 `ArenaSpec.js`）皆不進入首屏主包，僅於玩家互動觸發時按需 `import()` 載入；體育館首次建置後透過 `PhysWorld.mountStaticWallsAndSurfaces()` 補掛牆體與看台樓板 Rapier 碰撞器，並以 `flushShared()` 釋放場館靜態畫布。
+   - **街屋招牌平面依圖集合併、發光強度改由頂點帶（`Kit.js` `finishRow`，#484）**：同一張圖集的**不透明**招牌不再依 `emissiveIntensity` 拆成多個網格與材質；每塊招牌的發光強度寫進頂點屬性 `emi`，合併後材質改為白光 × `1`、不設 `emissiveMap`，`vertexGlow()` 串在材質原有 `onBeforeCompile`（含 `lambertSky`）之後將 `totalEmissiveRadiance` 乘上底色已取樣的 `sampledDiffuseColor.rgb × vEmi`（招牌本來就是用自己的貼圖、同一組 UV 發光，因此不必再讀一次圖集；獨立 program 快取鍵），與原本各自的 `emissiveIntensity` 光量相同。**透明招牌仍依強度分開**（合併成單一網格會改變重疊透明平面的前後繪製順序，較近者先畫會以深度擋掉後方招牌），發光顏色或發光圖不是「招牌本身發白光」者亦照舊分開。全市 `row:planes` 由 356 個網格降為 116 個。
    - **不透明排序與按需資源**：`RenderSort.js` 依 `groupOrder` $\rightarrow$ `renderOrder` $\rightarrow$ shader program $\rightarrow$ 距離排序以減少狀態切換；第一人稱後照鏡 RenderTarget 與 `localClippingEnabled` 僅在坐進車內時啟用；小地圖僅在位移 `> 0.35m`、轉角 `> 0.02 rad`、縮放變更或逾 `50ms` 時重繪。
 
 ---

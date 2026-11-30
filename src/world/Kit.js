@@ -1419,6 +1419,35 @@ const looseColor = (L) => {
 const ROW_CELL = 128,
   ROW_SPLIT_MIN = 40000;
 const triCount = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+// How much a k.plane() glows when it glows the usual way — its own pixels in white × emissiveIntensity (0 when it
+// doesn't glow at all) — or null for any other kind of glow (finishRow keeps those apart, #484).
+function glowOf(m) {
+  if (!(m.emissiveIntensity > 0) || m.emissive.getHex() === 0) return 0;
+  return m.emissive.getHex() === 0xffffff && m.emissiveMap === m.map ? m.emissiveIntensity : null;
+}
+// Emissive light × a per-vertex factor (the float attribute `emi`): the merged signs of a sheet keep each sign's own
+// emissiveIntensity while sharing one material (white, intensity 1). A k.plane() glows with its own pixels (its
+// emissiveMap is its map, same UV), so the glow takes the map's sample (map_fragment's sampledDiffuseColor) instead of
+// fetching the sheet a second time. Chained after the material's own onBeforeCompile (the Lambert sky term,
+// src/world/MapBuilder.js lambertSky), with a program of its own.
+function vertexGlow(m) {
+  const prev = m.onBeforeCompile,
+    key = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float emi;\nvarying float vEmi;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvEmi = emi;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vEmi;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= sampledDiffuseColor.rgb * vEmi;'
+      );
+  };
+  m.customProgramCacheKey = () => `${key.call(m)}|vertexGlow`;
+  return m;
+}
 export function finishRow(scene, kits, shadow = true) {
   const cells = new Map(); // ground square -> material key -> geometries in world space
   const planes = []; // { mesh, matrix }
@@ -1518,23 +1547,44 @@ export function finishRow(scene, kits, shadow = true) {
       out.add(list[0]);
     } else for (const m of list) out.add(m);
   }
-  // planes: group by everything about the material except the texture
+  // planes: group by everything about the material except the texture — and, for opaque signs, except how strongly
+  // a sign glows (#484): a sheet's signs glow by different amounts (a plain board 0, a lit sign 0.3, a neon 0.55),
+  // which used to split every sheet into a mesh, a material and a draw per intensity. Opaque signs that glow the usual
+  // way (k.plane's emissive: their own pixels in white) carry the intensity on their vertices instead (vertexGlow);
+  // see-through ones and any glowing another way (a builder changed its colour or map) keep a group per intensity.
   const at = packAtlas(new Set(planes.map((p) => p.mesh.material.map.image)));
   const groups = new Map();
   for (const p of planes) {
     const m = p.mesh.material,
-      A = at.get(m.map.image);
+      A = at.get(m.map.image),
+      // see-through signs keep a mesh per intensity as before: three.js sorts separate transparent meshes back to
+      // front, while inside one merged mesh a nearer sign drawn first hides the one behind it (depth written over its
+      // clear pixels too); opaque ones don't care about the order
+      glow = m.transparent ? null : glowOf(m);
     const key = [
       A.sheet.tex.uuid,
       m.transparent,
-      m.emissiveIntensity,
       m.side,
       m.depthWrite,
       m.roughness,
+      m.color.getHex(),
+      glow === null ? `x${m.emissive.getHex()}|${!!m.emissiveMap}|${m.emissiveIntensity}` : 'std',
     ].join('|');
-    if (!groups.has(key)) groups.set(key, { src: m, sheet: A.sheet, geos: [] });
+    if (!groups.has(key))
+      groups.set(key, { src: m, sheet: A.sheet, geos: [], glow: 0, std: glow !== null });
+    const grp = groups.get(key);
     const g = p.mesh.geometry.clone();
     g.applyMatrix4(p.matrix);
+    if (grp.std) {
+      g.setAttribute(
+        'emi',
+        new THREE.Float32BufferAttribute(
+          new Float32Array(g.attributes.position.count).fill(glow),
+          1
+        )
+      );
+      grp.glow = Math.max(grp.glow, glow);
+    }
     const uv = g.attributes.uv,
       W = A.sheet.W,
       H = A.sheet.H;
@@ -1546,10 +1596,17 @@ export function finishRow(scene, kits, shadow = true) {
     if (m.emissiveMap) markAtlasSource(m.emissiveMap);
     m.dispose();
   }
-  for (const { src, sheet, geos } of groups.values()) {
+  for (const { src, sheet, geos, glow, std } of groups.values()) {
     const mat = liteOk(src) ? toLambert(src) : src.clone();
     mat.map = sheet.tex;
     if (src.emissiveMap) mat.emissiveMap = sheet.tex;
+    if (std && glow > 0) {
+      // white × 1 on the material, × the plane's own intensity per vertex: the same light as each plane had
+      mat.emissive.set(0xffffff);
+      mat.emissiveIntensity = 1;
+      mat.emissiveMap = null; // the glow is the map's own sample (vertexGlow): no second texture fetch
+      vertexGlow(mat);
+    } else if (std) for (const g of geos) g.deleteAttribute('emi'); // nothing on this sheet glows: as before
     const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
     mesh.name = 'row:planes';
     out.add(mesh);

@@ -11,6 +11,7 @@ import {
   YHT,
   finishRow,
   paintMeshes,
+  setKitMaterialMode,
   sg,
 } from '../../src/world/Kit.js';
 import {
@@ -378,5 +379,153 @@ describe('Kit.js 圖集寬度收斂、跨區共用貼圖快取與立即釋放', 
     expect([c.getX(0), c.getY(0), c.getZ(0)]).toEqual([want.r, want.g, want.b].map(Math.fround));
     const want2 = new THREE.Color('#a9a9a4');
     expect([c.getX(n), c.getY(n), c.getZ(n)]).toEqual([want2.r, want2.g, want2.b].map(Math.fround));
+  });
+
+  // #484: a shop row's signs on one atlas sheet glow by different amounts (a lit sign 0.3, a neon 0.55, a plain
+  // board 0). The intensity used to be part of the merge key, so one sheet became a mesh — and a draw — per
+  // intensity (356 row:planes over the city for 42 sheets). It now rides on the vertices.
+  describe('finishRow 招牌平面依圖集合併，發光強度改由頂點帶（#484）', () => {
+    // one row of two houses: every sign in the same small atlas sheet
+    const row = (signs) => {
+      fakeContext();
+      configureGpuMem(profile('desktop'), fakeRenderer());
+      const scene = new THREE.Scene();
+      const I = new Interiors(scene);
+      const kits = [0, 12].map((x) => new Kit(I, x, 0, 0));
+      signs.forEach((o, i) => {
+        const k = kits[i % 2];
+        k.plane(T.sign(`店${i}`, '#1f3b73', '#fff', `s484-${i}`, 256, 64), 1, 0.25, i, 3, 0, 0, o);
+      });
+      finishRow(scene, kits);
+      const out = scene.children.find((o) => o.name === 'shopRow');
+      return { planes: out.children.filter((o) => o.name === 'row:planes') };
+    };
+    // the per-vertex intensities of a merged mesh, one entry per plane (4 vertices each, all the same)
+    const perPlane = (mesh) => {
+      const a = mesh.geometry.attributes.emi;
+      const out = [];
+      for (let i = 0; i < a.count; i += 4) {
+        expect([a.getX(i + 1), a.getX(i + 2), a.getX(i + 3)]).toEqual([
+          a.getX(i),
+          a.getX(i),
+          a.getX(i),
+        ]);
+        out.push(a.getX(i));
+      }
+      return out.sort((x, y) => x - y);
+    };
+    // what three.js compiles: the standard / lambert shader through the material's own onBeforeCompile
+    const compile = (mat, lib) => {
+      const sh = {
+        vertexShader: THREE.ShaderLib[lib].vertexShader,
+        fragmentShader: THREE.ShaderLib[lib].fragmentShader,
+        uniforms: {},
+      };
+      mat.onBeforeCompile(sh, null);
+      return sh;
+    };
+
+    it('同一張圖集的不發光、0.3、0.55 招牌合成一個網格，各自的強度在頂點上，材質改為白光 × 1', () => {
+      const { planes } = row([{}, { emissive: 0.3 }, { emissive: 0.55 }, { emissive: 0.3 }]);
+      expect(planes).toHaveLength(1);
+      const [m] = planes;
+      expect(perPlane(m)).toEqual([0, 0.3, 0.3, 0.55].map(Math.fround));
+      expect(m.material.emissive.getHex()).toBe(0xffffff);
+      expect(m.material.emissiveIntensity).toBe(1);
+      // the sign's own pixels glow, as before — read once: the map's sample (same texture, same UV) is the glow,
+      // so the merged signs fetch no second texture (with an emissiveMap even the plain boards would)
+      expect(m.material.emissiveMap).toBeNull();
+      const sh = compile(m.material, 'standard');
+      expect(sh.vertexShader).toMatch(/attribute float emi;[\s\S]*vEmi = emi;/);
+      expect(sh.fragmentShader).toMatch(
+        /#include <map_fragment>[\s\S]*#include <emissivemap_fragment>\s*totalEmissiveRadiance \*= sampledDiffuseColor\.rgb \* vEmi;/
+      );
+      // a program of its own: never shared with a plain MeshStandardMaterial that has no `emi`
+      const plain = new THREE.MeshStandardMaterial({ map: m.material.map });
+      expect(m.material.customProgramCacheKey()).not.toBe(plain.customProgramCacheKey());
+    });
+
+    it('全部不發光的圖集照舊：沒有頂點強度、沒有發光圖', () => {
+      const { planes } = row([{}, {}]);
+      expect(planes).toHaveLength(1);
+      expect(planes[0].geometry.attributes.emi).toBeUndefined();
+      expect(planes[0].material.emissive.getHex()).toBe(0);
+      expect(planes[0].material.emissiveMap).toBeNull();
+    });
+
+    it('雙面的招牌另成一組，組內一樣不依強度拆開；透明的照舊依強度分開（合併會改變重疊透明招牌的前後順序）', () => {
+      const { planes } = row([
+        {},
+        { emissive: 0.3 },
+        { transparent: true },
+        { transparent: true, emissive: 0.55 },
+        { double: true, emissive: 0.15 },
+        { double: true },
+      ]);
+      // three.js draws separate transparent meshes back to front; inside one merged mesh the order is the vertex
+      // order, so a nearer see-through sign drawn first hid the one behind it (a round window behind the PAPA FUN
+      // astronaut, mobile) — transparent signs keep a mesh per intensity, with the intensity on the material
+      expect(planes).toHaveLength(4);
+      const opaque = planes.find(
+        (m) => !m.material.transparent && m.material.side === THREE.FrontSide
+      );
+      const twoSided = planes.find((m) => m.material.side === THREE.DoubleSide);
+      expect(perPlane(opaque)).toEqual([0, 0.3].map(Math.fround));
+      expect(perPlane(twoSided)).toEqual([0, 0.15].map(Math.fround));
+      const glass = planes.filter((m) => m.material.transparent);
+      expect(glass.map((m) => m.material.emissiveIntensity).sort()).toEqual([0, 0.55]);
+      for (const m of glass) expect(m.geometry.attributes.emi).toBeUndefined();
+    });
+
+    it('低畫質（Lambert）同樣合併並用頂點強度，天空光的修補照舊串在前面', () => {
+      const sky = vi.fn((m) => {
+        const prev = m.onBeforeCompile;
+        m.onBeforeCompile = (sh, r) => {
+          prev.call(m, sh, r);
+          sh.fragmentShader = `// sky\n${sh.fragmentShader}`;
+        };
+        return m;
+      });
+      setKitMaterialMode('lambert', sky);
+      try {
+        const { planes } = row([{}, { emissive: 0.3 }, { emissive: 0.55 }]);
+        expect(planes).toHaveLength(1);
+        expect(planes[0].material.type).toBe('MeshLambertMaterial');
+        expect(perPlane(planes[0])).toEqual([0, 0.3, 0.55].map(Math.fround));
+        const sh = compile(planes[0].material, 'lambert');
+        expect(sh.fragmentShader.startsWith('// sky')).toBe(true);
+        expect(sh.fragmentShader).toMatch(
+          /#include <emissivemap_fragment>\s*totalEmissiveRadiance \*= sampledDiffuseColor\.rgb \* vEmi;/
+        );
+      } finally {
+        setKitMaterialMode('standard');
+      }
+    });
+
+    it('發光顏色或發光方式不是「招牌本身發白光」的，維持原本依強度分開（不被併進白光那組）', () => {
+      expect(row([{ emissive: 0.3 }, { emissive: 0.3 }, { emissive: 0.3 }]).planes).toHaveLength(1); // control
+      // a builder recolouring a sign's glow after k.plane(): it must keep its own colour and intensity
+      fakeContext();
+      configureGpuMem(profile('desktop'), fakeRenderer());
+      const scene = new THREE.Scene();
+      const I = new Interiors(scene);
+      const k = new Kit(I, 0, 0, 0);
+      k.plane(T.sign('白', '#1f3b73', '#fff', 's484-w', 256, 64), 1, 0.25, 0, 3, 0, 0, {
+        emissive: 0.3,
+      });
+      const r = k.plane(T.sign('紅', '#1f3b73', '#fff', 's484-r', 256, 64), 1, 0.25, 2, 3, 0, 0, {
+        emissive: 0.3,
+      });
+      r.material.emissive.set('#ff2020');
+      finishRow(scene, [k]);
+      const out = scene.children
+        .find((o) => o.name === 'shopRow')
+        .children.filter((o) => o.name === 'row:planes');
+      expect(out).toHaveLength(2);
+      const redMesh = out.find((m) => m.material.emissive.getHex() === 0xff2020);
+      expect(redMesh).toBeTruthy();
+      expect(redMesh.material.emissiveIntensity).toBe(0.3);
+      expect(redMesh.geometry.attributes.emi).toBeUndefined();
+    });
   });
 });

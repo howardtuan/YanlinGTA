@@ -43,6 +43,19 @@ const BOOKMARKS = [
   ['🍜', '牛肉麵 - 維基百科', 'https://zh.wikipedia.org/wiki/%E7%89%9B%E8%82%89%E9%BA%B5'],
   ['🌐', '中原大學官網', 'https://www.cycu.edu.tw/'],
 ];
+// The browser's iframe is sandboxed (#487): no top-level navigation, so a page can't take over the game's tab.
+// It keeps allow-scripts + allow-same-origin so ordinary sites work, which is only safe for OTHER origins — a page
+// from the game's own site could reach into the game and lift its sandbox — so the game's own site never loads in it.
+const FRAME_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-presentation';
+const OWN_HOSTS = new Set(['yanlin-gta.com', 'www.yanlin-gta.com']);
+function isOwnSite(u, here = location) {
+  try {
+    const p = new URL(u, here.href);
+    return p.origin === here.origin || OWN_HOSTS.has(p.hostname);
+  } catch {
+    return true; // not a URL we can check: don't load it
+  }
+}
 const APPS = [
   ['browser', '🌐', '瀏覽器'],
   ['notes', '📝', '記事本'],
@@ -210,7 +223,7 @@ export class PC {
         <button data-b="go">前往</button><button data-b="ext" title="在新分頁開啟（不能嵌入的網站用這個）">↗</button>
       </div>
       <div class="br-marks">${BOOKMARKS.map(([i, n, u], k) => `<button data-m="${k}">${i} ${n}</button>`).join('')}</div>
-      <div class="br-view"><div class="br-home"></div><iframe class="br-frame hidden" referrerpolicy="no-referrer" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
+      <div class="br-view"><div class="br-home"></div><iframe class="br-frame hidden" sandbox="${FRAME_SANDBOX}" referrerpolicy="no-referrer" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
       <div class="br-note">提示：Google 搜尋、Facebook、Instagram 等網站不允許被嵌在別的網頁裡，會顯示空白或「拒絕連線」，按 ↗ 用新分頁開啟。</div>`;
     const url = body.querySelector('.br-url'),
       frame = body.querySelector('.br-frame'),
@@ -218,13 +231,16 @@ export class PC {
     const hist = [],
       st = { i: -1 };
     const show = (u, push = true) => {
-      if (!u) {
+      const own = !!u && isOwnSite(u);
+      if (!u || own) {
         frame.classList.add('hidden');
         frame.src = 'about:blank';
         home.classList.remove('hidden');
-        url.value = '';
+        home.querySelector('.br-block').classList.toggle('hidden', !own);
+        url.value = own ? u : '';
         return;
       }
+      home.querySelector('.br-block').classList.add('hidden');
       home.classList.add('hidden');
       frame.classList.remove('hidden');
       frame.src = u;
@@ -244,6 +260,7 @@ export class PC {
     };
     home.innerHTML = `<div class="br-logo">彥霖<b>搜尋</b></div>
       <form class="br-search"><input placeholder="搜尋維基百科，或輸入網址"><button>搜尋</button></form>
+      <div class="br-block hidden">🚫 為了安全，遊戲內的電腦不能開啟本站（遊戲網站）的網址。</div>
       <div class="br-tiles">${BOOKMARKS.map(([i, n], k) => `<button data-m="${k}"><span>${i}</span>${n}</button>`).join('')}</div>`;
     home.querySelector('form').onsubmit = (e) => {
       e.preventDefault();

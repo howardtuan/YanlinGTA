@@ -10,24 +10,36 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = __dirname;
 const NPCS = path.join(ROOT, 'data', 'npcs.json');
 const PHOTOS = path.join(ROOT, 'tools', 'npc-dashboard', 'photos');
-const LOCAL_HOSTS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'localhost']);
+const LOCAL_HOSTS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const MAX_BODY = 12 * 1024 * 1024;
+
+// 寫入 data/npcs.json 與照片的 /__dev/ API 只給本機用（#487）：
+// - 只看 TCP 連線的來源 IP。Host 標頭是請求端自己填的，區網裡的電腦送 `Host: localhost:5173` 就能冒充本機，不能信。
+// - 瀏覽器送的 POST 都帶 Origin；不是從本機網址（localhost／127.0.0.1／[::1]）開的頁面一律拒絕。
+//   擋的是你自己電腦上開著的其他網站：它在背景對 localhost:5173 送 text/plain 的 POST（不會觸發 CORS 預檢），
+//   或用 DNS rebinding 讓自己的網域指向 127.0.0.1，連線 IP 都是本機。
+const isLoopbackIp = (ip) => LOCAL_HOSTS.has(ip);
+const isLoopbackOrigin = (origin) => {
+  if (origin == null) return true; // 不是瀏覽器發的（curl、腳本），交給 IP 判斷
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+};
 
 function npcDashboardPlugin() {
   return {
     name: 'npc-dashboard-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+        const reqUrl = new URL(req.url, 'http://localhost'); // 只拿路徑和查詢字串，不用 Host 標頭
         if (!reqUrl.pathname.startsWith('/__dev/')) {
           return next();
         }
 
-        const remoteIp = req.socket.remoteAddress;
         const isLocal =
-          LOCAL_HOSTS.has(remoteIp) ||
-          req.headers.host?.startsWith('localhost') ||
-          req.headers.host?.startsWith('127.0.0.1');
+          isLoopbackIp(req.socket.remoteAddress) && isLoopbackOrigin(req.headers.origin);
 
         const sendJson = (code, obj) => {
           const body = Buffer.from(JSON.stringify(obj));

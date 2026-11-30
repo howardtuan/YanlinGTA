@@ -138,6 +138,7 @@ npm run dev
 ```
 - 滑鼠拖曳 360 度檢視人偶（與遊戲內渲染一致）；可輸入文字特徵或上傳參考照片自動抽取主色調（照片僅存本機 `tools/npc-dashboard/photos/`，不進 Git）；按「儲存」寫入 `data/npcs.json`。
 - 欄位與 `look` 參數規格見 [`../specs/npcs-and-characters.md`](../specs/npcs-and-characters.md)。
+- **寫入只限本機（#487）**：`npm run dev` 綁定 `0.0.0.0`，區網手機也能開遊戲，但儲存用的 `POST /__dev/npcs`、`/__dev/npc-photo`（`vite.config.js` `npcDashboardPlugin`）只接受**連線來源 IP 是本機**（`127.0.0.1`／`::1`）、且瀏覽器 `Origin` 是本機網址（`localhost`／`127.0.0.1`／`[::1]`）的請求，其餘一律 `403`；不看可偽造的 `Host` 標頭，也擋掉本機瀏覽器裡其他網站的跨站請求與 DNS rebinding。所以儀表板請用本機網址開，用區網 IP 開只能看、不能存。
 
 ### 三分鐘新增自訂 NPC
 1. 在 `data/npcs.json` 的 `npcs` 陣列新增 `{ "id", "kind": "custom", "enabled": true, "name", "title", "gender", "height", "place", "look": {...}, "talks": [[["說話者","台詞"]]] }`。

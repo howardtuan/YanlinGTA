@@ -58,6 +58,7 @@ import { AutoSolve } from '../systems/AutoSolve.js';
 import { Sunday } from '../systems/minigames/Sunday.js';
 import { CustomNpcs } from '../entities/npcs/CustomNPCs.js';
 import { Wardrobe } from '../ui/Wardrobe.js';
+import { installImgFallback } from '../ui/ImgFallback.js';
 import { Nav } from '../systems/Navigation.js';
 import { Airdrop } from '../systems/minigames/Airdrop.js';
 import { Drone } from '../entities/Drone.js';
@@ -2096,6 +2097,8 @@ class Game {
   }
 }
 
+// 圖片載不到時移除（取代 CSP 不允許的行內 onerror，#494）；載入畫面的封面圖在模組執行前就可能失敗，所以最先裝
+installImgFallback();
 window.game = new Game();
 window.game.init().catch((e) => {
   console.error(e);

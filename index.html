@@ -2,6 +2,8 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<!-- 內容安全政策（#494）：白名單的說明與唯一來源在 csp.config.mjs，tests/arch/csp.test.js 會檢查兩邊一致 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com 'sha256-70QCjq9/agJwknsO2bE0QBjnEey7a6dc9V0qhbaMgoQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss:; worker-src 'self' blob:; frame-src https:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>中原順起來 · 資管要贏 票投彥霖｜中原大學 3D 開放世界網頁遊戲 YanlinGTA</title>
 <meta name="description" content="中原順起來（YanlinGTA）：免安裝、在瀏覽器就能玩的 3D 開放世界中原大學。騎著 JAT SL 穿梭校園、中原夜市、麥當勞，打 3D 台灣麻將跟好友連線、邊玩邊學 SQL，幫彥霖拉票選上第34屆資管系會長！">
@@ -76,7 +78,7 @@
 <div id="app">
   <!-- LOADING -->
   <div id="loading" class="screen">
-    <div class="load-art"><img id="loadImg" src="assets/loading.jpg" alt="中原順起來" onerror="this.onerror=null;this.src='assets/loading.png';this.addEventListener('error',()=>this.parentNode.classList.add('noimg'),{once:true})"></div>
+    <div class="load-art"><img id="loadImg" src="assets/loading.jpg" alt="中原順起來" data-gone></div>
     <div class="load-bottom">
       <div class="load-title"><b>中原順起來</b><span>資管要贏　票投彥霖</span></div>
       <div class="load-bar"><div id="loadFill"></div></div>

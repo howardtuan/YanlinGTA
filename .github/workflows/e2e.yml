@@ -1,6 +1,8 @@
 name: E2E Story Bot
 
 on:
+  schedule:
+    - cron: '0 19 * * *' # 03:00 Asia/Taipei
   workflow_dispatch:
     inputs:
       timeout:
@@ -20,8 +22,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check-changes:
+    name: Check for recent commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Checkout main
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Determine whether to run E2E
+        id: check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Manual workflow_dispatch triggered; running E2E." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "New commits detected on main within the schedule window; running E2E." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "No new commits on main within the schedule window; skipping E2E." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   story-bot:
     name: Run Story Mode E2E Bot
+    needs: check-changes
+    if: github.event_name == 'workflow_dispatch' || needs.check-changes.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -43,6 +78,7 @@ jobs:
         run: npm ci
 
       - name: Run Story Bot (SwiftShader software renderer)
+        id: story_bot
         run: |
           node tools/e2e/story-bot.mjs \
             --swiftshader \
@@ -52,14 +88,44 @@ jobs:
 
       - name: Write E2E summary
         if: always()
+        env:
+          BOT_OUTCOME: ${{ steps.story_bot.outcome }}
         run: |
           if [ -f tools/e2e/out/report.json ]; then
-            node -e "
-              const r = JSON.parse(require('fs').readFileSync('tools/e2e/out/report.json', 'utf8'));
-              console.log('### Story Bot E2E Result: ' + (r.passed ? 'PASS' : 'FAIL'));
-              console.log('- Step reached:', r.step ?? '-');
-              console.log('- Wall time (s):', r.wallSec ?? '-');
-            " >> "$GITHUB_STEP_SUMMARY"
+            node <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+              const fs = require('fs');
+              const r = JSON.parse(fs.readFileSync('tools/e2e/out/report.json', 'utf8'));
+              const passed = Boolean(r.passed) && process.env.BOT_OUTCOME === 'success';
+              console.log(`### Story Bot E2E Result: ${passed ? 'PASS' : 'FAIL'}`);
+              console.log(`- Step outcome: ${process.env.BOT_OUTCOME}`);
+              console.log(`- Step reached: ${r.step ?? '-'}`);
+              console.log(`- Wall time (s): ${r.wallSec ?? '-'}`);
+              if (!passed) {
+                const failedStage = r.failedStep ?? r.failedMission ?? r.stage ?? r.mission ?? r.step ?? 'unknown';
+                console.log('');
+                console.log('#### Failure Summary');
+                console.log(`- Failed stage/step: ${failedStage}`);
+                const errMsg = r.error ?? r.reason ?? r.message;
+                if (errMsg) {
+                  console.log(`- Error: ${errMsg}`);
+                }
+                if (Array.isArray(r.errors) && r.errors.length > 0) {
+                  console.log('- Errors:');
+                  for (const err of r.errors) {
+                    console.log(`  - ${typeof err === 'string' ? err : JSON.stringify(err)}`);
+                  }
+                }
+              }
+          EOF
+          else
+            {
+              echo "### Story Bot E2E Result: FAIL"
+              echo "- Step outcome: ${BOT_OUTCOME}"
+              echo ""
+              echo "#### Failure Summary"
+              echo "- Failed stage/step: unknown (missing \`tools/e2e/out/report.json\`)"
+              echo "- Error: Story Bot exited before generating \`report.json\` (outcome: ${BOT_OUTCOME})."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload E2E Artifacts

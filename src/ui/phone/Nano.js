@@ -48,7 +48,7 @@ const LANG_OPTS = [
   {},
 ];
 
-function schema(group, members) {
+export function schema(group, members) {
   const who = group ? { type: 'string', enum: members } : { type: 'string' };
   return {
     type: 'object',
@@ -68,7 +68,7 @@ function schema(group, members) {
     },
   };
 }
-function parse(raw) {
+export function parse(raw) {
   if (typeof raw !== 'string') return null;
   const a = raw.indexOf('{'),
     b = raw.lastIndexOf('}');

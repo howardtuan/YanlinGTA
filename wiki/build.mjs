@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { controlsHTML } from '../src/core/Controls.js';
 import { Prompts } from '../src/ui/Prompts.js';
+import { cspMeta, WIKI_THEME_SCRIPT } from '../csp.config.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -769,6 +770,7 @@ function renderPage(page, data, opts) {
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+${cspMeta()}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${page.slug ? `${esc(page.title)} · ` : ''}YanlinGTA Wiki · 彥霖 Great Times Adventure</title>
 <meta name="description" content="${esc(desc)}">
@@ -792,7 +794,7 @@ ${jsonLdScript(pageJsonLd(page, { url, desc, image: `${SITE}/wiki/${ogImg}`, faq
 <link rel="apple-touch-icon" href="${base}img/wiki-apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="彥霖 Wiki">
 <link rel="manifest" href="${base}manifest.webmanifest">
-<script>try{const t=localStorage.getItem('yanlinWiki.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>${WIKI_THEME_SCRIPT}</script>
 <link rel="stylesheet" href="${base}style.css">
 <link rel="stylesheet" href="${base}game-controls.css">
 </head>

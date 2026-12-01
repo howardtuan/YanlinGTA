@@ -126,6 +126,9 @@ flowchart TD
 3. **檔案命名與註解語言**：
    - 核心類別與業務模組採 `PascalCase.js`（如 `GameLoop.js`）；`tools/` 腳本採 `snake_case`（如 `check_wasm.mjs`）。
    - 通用底層與演算法註解以英文為主；校園地景、典故與任務劇情可使用繁體中文註解（詳見 [AGENT.md](../../AGENT.md)）。
+4. **內容安全政策（CSP，#494）**：全站帶 `<meta http-equiv="Content-Security-Policy">`，白名單唯一來源是根目錄的 `csp.config.mjs`（說明見 [deployment.md 〈瀏覽器安全標頭與 CSP〉](deployment.md#瀏覽器安全標頭與-csp494)）。
+   - 不寫行內事件（`onclick="…"`、`onerror="…"`）、行內 `<script>`、`javascript:` 網址，瀏覽器會直接擋掉。事件一律用 `addEventListener` 或 `el.onclick = …` 綁定；`innerHTML` 樣板裡的圖片要「載不到就消失」時，標 `data-gone`（移除自己）或 `data-gone="figure"`（移除最近的 `<figure>`），由 `src/ui/ImgFallback.js` 統一處理。
+   - 新功能要連到新的外部網域（載入外部腳本、`fetch`、WebSocket、嵌入 iframe）時，先改 `csp.config.mjs`，再照 `tests/arch/csp.test.js` 的錯誤訊息同步 `index.html` 與 `docker/nginx.conf`。
 
 ---
 

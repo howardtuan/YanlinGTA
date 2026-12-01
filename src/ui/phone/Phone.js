@@ -441,7 +441,7 @@ export class Phone {
       // generated artwork covers the emoji + gradient; if the image fails it removes itself and the emoji shows
       const art =
         ICON_ART.has(a.id) && !ICON_FAIL.has(a.id)
-          ? `<img class="ph-ico-img" src="${ICON_DIR}${a.id}.webp" alt="" draggable="false" onerror="this.remove()">`
+          ? `<img class="ph-ico-img" src="${ICON_DIR}${a.id}.webp" alt="" draggable="false" data-gone>`
           : '';
       return `<button class="ph-app" data-app="${a.id}"><span class="ph-ico" style="background:${a.bg}">${a.icon}${art}${badge}</span><span class="ph-lbl">${a.name}</span></button>`;
     };
@@ -1611,7 +1611,7 @@ export class Phone {
     savePhotos(this.photos);
   }
   _photos() {
-    const imgs = `${this.photos.map((u) => `<img src="${u}">`).join('')}<img src="assets/loading.jpg" onerror="this.remove()">`;
+    const imgs = `${this.photos.map((u) => `<img src="${u}">`).join('')}<img src="assets/loading.jpg" data-gone>`;
     const c = this._frame(
       '照片',
       `<div class="ph-photos">${imgs}</div>${this.photos.length ? '' : '<div class="ph-note">用相機 App 拍照，照片會出現在這裡。</div>'}`

@@ -1170,9 +1170,6 @@ body.touch #dlgRing {
   object-fit: contain;
   display: block;
 }
-.load-art.noimg img {
-  display: none;
-}
 .load-bottom {
   width: 100%;
   padding: 14px 20px 18px;

@@ -57,6 +57,7 @@ export default [
     files: [
       'vite.config.js',
       'eslint.config.js',
+      'csp.config.mjs',
       'tests/**/*.js',
       'tools/*.mjs',
       'tools/e2e/serve.mjs',

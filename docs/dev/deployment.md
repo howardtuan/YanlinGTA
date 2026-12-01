@@ -195,18 +195,46 @@ server {
   gzip_min_length 1024;
   gzip_types application/javascript application/json text/css text/plain application/wasm;
 
-  # 3. 靜態圖片、音訊與影片資源快取（7 天）
+  # 3. 瀏覽器安全標頭（#494，完整字串以 docker/nginx.conf 為準）
+  #    location 裡只要寫了 add_header，這幾條就不會繼承下去，所以下面的快取改用 expires
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), …" always;
+  add_header Content-Security-Policy "default-src 'self'; …; frame-ancestors 'self'" always;
+
+  # 4. 靜態圖片、音訊與影片資源快取（7 天）
   location /assets/ {
-    add_header Cache-Control "public, max-age=604800";
+    expires 7d;      # Cache-Control: max-age=604800
   }
 
-  # 4. 入口 HTML、清單與設定檔不進行快取 (確保即時更新)
+  # 5. 入口 HTML、清單與設定檔不進行快取 (確保即時更新)
   location / {
-    add_header Cache-Control "no-cache";
+    expires epoch;   # Cache-Control: no-cache
     try_files $uri $uri/ /index.html;
   }
 }
 ```
+
+### 瀏覽器安全標頭與 CSP（#494）
+
+- **白名單唯一來源：根目錄 `csp.config.mjs`**。三個地方要跟它一致，`tests/arch/csp.test.js` 會比對，`check_dist.mjs` 也會檢查 `dist/` 每一頁：
+  1. `index.html` 的 `<meta http-equiv="Content-Security-Policy">`。
+  2. `wiki/build.mjs` 產出的每一頁（`cspMeta()`）；Wiki 頁首讀深淺色設定的那段行內 `<script>` 以 SHA-256 雜湊放行（字串同樣定義在 `csp.config.mjs`）。
+  3. `docker/nginx.conf` 的 `Content-Security-Policy` 標頭，比 `<meta>` 多一條 `frame-ancestors 'self'`（`<meta>` 不支援這條，瀏覽器會忽略並報錯）。
+- **GitHub Pages 不能自訂回應標頭**：線上站只有 `<meta>` 版 CSP 生效；`X-Content-Type-Options`、`Referrer-Policy`、`Permissions-Policy` 與 `frame-ancestors` 只在 Docker／自建 Nginx 部署時才有。
+- **目前放行的項目**：
+
+  | 指令 | 放行 | 給誰用 |
+  | :--- | :--- | :--- |
+  | `script-src` | `'self'`、`'wasm-unsafe-eval'`、`https://www.youtube.com`、Wiki 深淺色腳本雜湊 | 編譯 WebAssembly（Rapier、自研 WASM 核心、sql.js、Pyodide）；大禮堂演唱會的 YouTube IFrame API |
+  | `style-src` | `'self'`、`'unsafe-inline'` | 介面大量使用 `style="…"` 與程式插入的 `<style>` |
+  | `img-src`／`media-src` | `'self'`、`data:`、`blob:`（`media-src` 不含 `data:`） | 相機 App 照片、canvas 截圖、CSS 內嵌 SVG |
+  | `connect-src` | `'self'`、`wss:` | 線上麻將／網球的 trystero 經公開 nostr 中繼站交換連線資訊（中繼站清單隨套件版本變動，只限定 wss 協定） |
+  | `worker-src` | `'self'`、`blob:` | 資管學堂 Python 的背景 Worker |
+  | `frame-src` | `https:` | 電腦裡的瀏覽器（iframe 有 sandbox，#487）、YouTube 播放器、預告片 |
+  | `object-src` | `'none'` | 不用任何外掛 |
+
+- **新增外部網域的步驟**：改 `csp.config.mjs` → 執行 `npx vitest run tests/arch/csp.test.js`，照錯誤訊息把同一字串貼回 `index.html` 與 `docker/nginx.conf` → `npm run build && npm run check:dist`。
 
 ---
 
@@ -245,7 +273,7 @@ flowchart TD
 
 1. **`ci.yml`（持續整合品質門禁）**：
    - 針對 `main` 的 Pull Request（與手動 `workflow_dispatch`）平行執行 2 大 Job（`Verify`、`Docker Build Verification`），與倉庫 `protect-main-github-flow` Ruleset 綁定為必要通過檢查（合併至 `main` 後不再重複執行）。
-   - `Verify` 單次安裝依賴後依序執行 Prettier 全倉檢查、ESLint 0 error / 0 warning、Vitest 單元與 WASM 整合測試、Vite 打包與 `check_dist.mjs`；`Docker Build Verification` 平行執行多階段建置（搭配 Buildx GHA 層快取）並以 `nginx -t` 驗證設定。
+   - `Verify` 單次安裝依賴後依序執行 Prettier 全倉檢查、ESLint 0 error / 0 warning、Vitest 單元與 WASM 整合測試、Vite 打包與 `check_dist.mjs`；`Docker Build Verification` 平行執行多階段建置（搭配 Buildx GHA 層快取）並以 `nginx -t` 驗證設定，再啟動容器用 `curl -I` 確認遊戲頁、`/assets/`、Wiki 與 404 回應都帶齊四個安全標頭（#494）。
 2. **`deploy.yml`（持續交付發布管線）**：
    - 當程式碼合併至 `main` 且非純文件／測試異動（`paths-ignore` 略過 `docs/**`、`tests/**`、`*.md` 等）時，自動構建 `dist/` 並部署至 GitHub Pages。
    - 使用 `actions/configure-pages` 自動注入對應的儲存庫路徑 Base URL。
@@ -277,4 +305,8 @@ flowchart TD
 - **解法**：
   - 確保 Web 伺服器對 `index.html` 送出 `Cache-Control: no-cache`。
   - Vite 打包的所有 JS/CSS 均自帶 Content Hash（例如 `index-NozA9uD4.js`），只要 `index.html` 為最新，即可保證 100% 載入對應的新版資產。
+
+### Q4：主控台出現 `Refused to … because it violates the following Content Security Policy directive`？
+- **原因**：程式載入了 CSP 白名單以外的來源（新的外部網域、行內事件 `onclick="…"`、行內 `<script>`）。
+- **解法**：行內事件與行內腳本改成在 JS 裡綁定；確實需要的外部網域，照〈瀏覽器安全標頭與 CSP〉的步驟加進 `csp.config.mjs`。
   - 玩家亦可按 `Ctrl + Shift + R`（Mac: `Cmd + Shift + R`）強制重新整理。

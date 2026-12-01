@@ -93,3 +93,12 @@ jobs:
           sleep 1
           curl -sfI http://127.0.0.1:18080/ | grep -qi "200 OK"
           curl -sfI http://127.0.0.1:18080/vendor/rapier/rapier.wasm | grep -qi "application/wasm"
+          # 安全標頭（#494）：遊戲頁、/assets/（有自己的快取設定）、Wiki、找不到的網址都要帶到
+          for url in / /assets/loading.jpg /wiki/ /no-such-file.js /assets/no-such-file.jpg; do
+            H=$(curl -sI "http://127.0.0.1:18080$url")
+            for want in "X-Content-Type-Options: nosniff" "Referrer-Policy: strict-origin-when-cross-origin" "Permissions-Policy: camera=()" "Content-Security-Policy: default-src 'self';.*frame-ancestors 'self'"; do
+              echo "$H" | grep -qiE "^$want" || { echo "::error::$url is missing header: $want"; echo "$H"; exit 1; }
+            done
+          done
+          curl -sI http://127.0.0.1:18080/ | grep -qi "^Cache-Control: no-cache"
+          curl -sI http://127.0.0.1:18080/assets/loading.jpg | grep -qi "^Cache-Control: max-age=604800"

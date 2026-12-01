@@ -6,6 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { CSP_DIRECTIVES, cspMeta } from '../csp.config.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.resolve(process.argv[2] || path.join(here, '..', 'dist'));
@@ -20,10 +22,6 @@ const html = fs.readFileSync(indexFile, 'utf8');
 
 const refs = new Set();
 for (const m of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/g)) refs.add(m[1]);
-// the loading picture's onerror fallback is allowed to be missing (it only runs when the .jpg is)
-for (const m of html.matchAll(/\bonerror\s*=\s*"[^"]*"/g)) {
-  for (const s of m[0].matchAll(/'([^']+\.[a-z0-9]{2,5})'/g)) refs.delete(s[1]);
-}
 
 let entry = 0;
 for (const ref of refs) {
@@ -76,9 +74,44 @@ const assetFiles = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
 if (!assetFiles.some((f) => /^sql-wasm-[\w-]+\.wasm$/.test(f)))
   problems.push('sql.js WebAssembly (assets/sql-wasm-<hash>.wasm) is missing from dist/');
 
+// 內容安全政策（#494）：每一頁都要帶 csp.config.mjs 的 <meta>，也不能有會被它擋下的行內程式
+// （行內事件 on*=、javascript: 網址、雜湊不在 script-src 白名單裡的行內 <script>）
+const scriptSrc = CSP_DIRECTIVES.find(([n]) => n === 'script-src').slice(1);
+const htmlFiles = (dir) =>
+  fs
+    .readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) =>
+      e.isDirectory()
+        ? htmlFiles(path.join(dir, e.name))
+        : e.name.endsWith('.html')
+          ? [path.join(dir, e.name)]
+          : []
+    );
+const pages = htmlFiles(dist);
+for (const file of pages) {
+  const rel = path.relative(dist, file);
+  const page = fs.readFileSync(file, 'utf8');
+  if (!page.includes(cspMeta()))
+    problems.push(`${rel} has no Content-Security-Policy <meta> (csp.config.mjs)`);
+  if (/<[a-z][^<>]*\son[a-z]+\s*=/i.test(page))
+    problems.push(`${rel} has an inline event handler (on*=), which CSP blocks`);
+  if (/\b(?:href|src)\s*=\s*["']\s*javascript:/i.test(page))
+    problems.push(`${rel} has a javascript: URL, which CSP blocks`);
+  for (const [, attrs, body] of page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/\bsrc\s*=/.test(attrs) || /application\/(?:ld\+)?json/.test(attrs) || !body.trim())
+      continue;
+    const hash = `'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`;
+    if (!scriptSrc.includes(hash))
+      problems.push(`${rel} has an inline <script> whose hash ${hash} is not in script-src`);
+  }
+}
+if (pages.length < 2) problems.push(`only ${pages.length} HTML page(s) found in dist/`);
+
 if (problems.length) {
   console.error(`check_dist: ${problems.length} problem(s) in ${dist}`);
   for (const p of problems) console.error(`  - ${p}`);
   process.exit(1);
 }
-console.log(`check_dist: OK (${refs.size} references in index.html, all present in ${dist})`);
+console.log(
+  `check_dist: OK (${refs.size} references in index.html, all present in ${dist}; CSP <meta> on all ${pages.length} pages)`
+);

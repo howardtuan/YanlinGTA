@@ -270,6 +270,9 @@ export class FirstPerson {
   // a car is swapped for the cockpit; a scooter keeps its body (you see it looking down) and only loses the
   // handlebar, headset, meter and mirrors above and in front of the seat, which the kit draws instead
   _hide(v) {
+    // the vehicle's parts themselves on screen instead of their merged meshes (src/entities/VehicleMerge.js), so single
+    // parts can be hidden or clipped; _unhide merges them again
+    v.setPartsMerged?.(false);
     if (v.kind !== 'scooter') return this._clipCar(v);
     v.mesh.updateMatrixWorld(true);
     const inv = v.mesh.matrixWorld.clone().invert(),
@@ -278,7 +281,7 @@ export class FirstPerson {
       parts = [],
       rider = this.g.player.ch.root;
     v.mesh.traverse((o) => {
-      if (!o.isMesh || o.userData.lodFar) return;
+      if (!o.isMesh || o.userData.lodFar || o.userData.nearMerged) return;
       for (let p = o; p; p = p.parent) if (p === rider) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
@@ -299,6 +302,7 @@ export class FirstPerson {
         (Array.isArray(o.material) ? o.material : [o.material]).forEach((x) => x.dispose());
         o.material = mt;
       }
+    this.hidden?.setPartsMerged?.(true);
     this.hidden = null;
     this.parts = null;
     this.mats = null;
@@ -328,7 +332,7 @@ export class FirstPerson {
       mats = new Map(),
       rider = this.g.player.ch.root;
     v.mesh.traverse((o) => {
-      if (!o.isMesh || o.userData.lodFar) return;
+      if (!o.isMesh || o.userData.lodFar || o.userData.nearMerged) return;
       for (let p = o; p; p = p.parent) if (p === rider) return;
       mats.set(o, o.material);
       const cut = (mt) => {

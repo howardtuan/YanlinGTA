@@ -8,6 +8,7 @@ import {
   TYPE_NAMES,
 } from './ScooterVariants.js';
 import { buildCityBus, BUS } from './BusModel.js';
+import { mergeNearParts } from './VehicleMerge.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   blankTexture,
@@ -2761,6 +2762,10 @@ export const KNOCK_MIN = 0.85;
 // - Forgot to mark one? lodCheck() notices within ~0.5 s that an unmarked part moved / toggled, makes it update
 //   normally again, turns the far copy off for that vehicle and logs a warning — nothing silently breaks.
 // - Children added to v.mesh after construction (riders, labels) are never touched.
+// - Near the camera the plain parts that never move are drawn merged (src/entities/VehicleMerge.js, #485): the parts
+//   themselves stay in the tree as built, on a layer no camera draws. Code that wants to show / hide / clip single
+//   parts on screen calls v.setPartsMerged(false) first and v.setPartsMerged(true) when done (src/entities/FirstPerson.js).
+//   new Vehicle(kind, rnd, { mergeParts: false }) builds one without (tests compare the two).
 const LOD_FAR = 32,
   LOD_NEAR = 28; // m from the camera, with hysteresis
 const LOD_TINY = 0.045; // parts smaller than this (bounding radius, m) are left out of the far copy (lamps excepted)
@@ -3090,6 +3095,7 @@ export class Vehicle {
         o.castShadow = o.userData.shadow ?? o.geometry.boundingSphere.radius > 0.4;
       }
     });
+    this._mergeParts = opt.mergeParts !== false;
     this._lodInit();
     // static parts never move inside the vehicle and the body / wheels only move in sync(), so three.js need
     // not recompose dozens of part matrices per vehicle every frame (100+ parked vehicles): matrices are
@@ -3146,6 +3152,18 @@ export class Vehicle {
       snaps: new Map(near.map((o) => [o, snap(o)])),
       skip: wheels,
     };
+    // near: the plain parts drawn as a few merged meshes (#485); they come and go with the parts at the far switch
+    this._merge = this._mergeParts ? mergeNearParts(root, near.slice(), [...wheels]) : null;
+    if (this._merge)
+      for (const m of this._merge.meshes) {
+        near.push(m);
+        this._lod.snaps.set(m, snap(m));
+      }
+  }
+  // on: the near parts drawn merged (normal); off: the parts themselves, for code that shows / hides / clips single
+  // parts on screen (first-person view)
+  setPartsMerged(on) {
+    this._merge?.show(on);
   }
   // dist: camera distance (m); night: game.night 0..1 (lights the far copy's lamps of driven vehicles);
   // called a few times a second for every vehicle (src/core/GameLoop.js vehicleLod)
@@ -3173,9 +3191,11 @@ export class Vehicle {
         console.warn(
           `[vehicles] 「${this.label}」的零件 ${o.name || o.geometry?.type || ''} 在建好之後被移動或切換顯示，但沒有標記成會動的零件。已自動改回逐格更新，並關閉這台車的遠處簡化模型。請在建模時設定 part.userData.dynamic = true（src/entities/Vehicles.js 檔頭有說明）。`
         );
-      // back to the plain behaviour for the whole vehicle: every part updates its own matrix, no far copy
+      // back to the plain behaviour for the whole vehicle: every part updates its own matrix, no far copy, no merging
       this.mesh.remove(L.far);
       this._lod = null;
+      this._merge?.split();
+      this._merge = null;
       this.mesh.traverse((c) => {
         if (c !== this.mesh) c.matrixAutoUpdate = true;
       });

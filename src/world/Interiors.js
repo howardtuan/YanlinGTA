@@ -3789,11 +3789,20 @@ export function guardFootprint(s) {
 
 // afterZone(): called after each zone of buildZones (canvas memory, see src/graphics/GpuMemLifecycle.js);
 // onProgress(p, label) / frame / yieldMs / onWait: the loading bar through the zones (buildZones, src/world/zones/Zones.js)
+// deferSigns: the zones' shop signs are drawn after the title screen is up (#486, runZones)
 export async function buildInteriors(
   scene,
   data,
   collision,
-  { createCharacter, afterZone = () => {}, onProgress = null, frame = null, yieldMs, onWait } = {}
+  {
+    createCharacter,
+    afterZone = () => {},
+    onProgress = null,
+    frame = null,
+    yieldMs,
+    onWait,
+    deferSigns = false,
+  } = {}
 ) {
   const I = new Interiors(scene);
   const im = buildIM(I, scene);
@@ -3808,6 +3817,7 @@ export async function buildInteriors(
     frame,
     yieldMs,
     onWait,
+    deferSigns,
   });
   for (const s of GUARD_SPECS(data))
     buildGuardhouse(

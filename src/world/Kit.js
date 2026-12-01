@@ -20,14 +20,25 @@ import {
   atlasMaxH,
   markAtlasSource,
   uploadAndRelease,
+  isPending,
+  drawPending,
+  dropPending,
+  deferring,
+  releaseCanvas,
+  TEX_SLOTS,
 } from '../graphics/GpuMemLifecycle.js';
+import { whenImage } from '../graphics/SharedImages.js';
 
 // ---------------- textures ----------------
 // Canvases come from src/graphics/GpuMemLifecycle.js: on phones they are stored at texScale (the context is scaled,
 // so draw(g, w, h) still draws at w x h); a canvas that gets no 2D context gives a blank texture instead of a crash.
 export const TEX = {};
 export function ctex(key, w, h, draw, repeat = true) {
-  return TEX[key] || (TEX[key] = canvasTexture(w, h, draw, repeat));
+  const t = TEX[key];
+  if (!t) return (TEX[key] = canvasTexture(w, h, draw, repeat));
+  // asked for again after the build: a canvas still waiting for its drawing (#486) gets it now
+  if (t.image && !deferring() && isPending(t.image)) drawPending(t.image);
+  return t;
 }
 const rctex = (key, w, h, draw, repeat = true) => markReusable(ctex(key, w, h, draw, repeat));
 export const font = (px, w = 900) => `${w} ${px}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
@@ -258,16 +269,14 @@ export const T = {
         144,
         (g) => {
           desktop(g);
-          const im = new Image();
-          im.onload = () => {
+          whenImage('assets/pc/yanlin.jpg', (im) => {
             const s = Math.max(256 / im.width, 128 / im.height),
               w = im.width * s,
               h = im.height * s;
             g.drawImage(im, (256 - w) / 2, (128 - h) / 2, w, h);
             taskbar(g);
             if (TEX.screenOwn) TEX.screenOwn.needsUpdate = true;
-          };
-          im.src = 'assets/pc/yanlin.jpg';
+          });
         },
         false
       )
@@ -1043,42 +1052,186 @@ function packAtlas(images) {
   }
   for (const sh of sheets) {
     const W = sheetDim(sh.w, ATLAS_W, 64),
-      H = sheetDim(sh.h, maxH, 16),
-      { cv, g } = scaledCanvas(W, H, s);
-    if (g)
-      for (const { img, x: X, y: Y, w, h, padX, padY } of sh.items) {
-        const iw = img.width, // its own pixels (fewer than w x h when stored scaled)
-          ih = img.height;
-        if (iw === w && ih === h) g.drawImage(img, X, Y);
-        else g.drawImage(img, X, Y, w, h);
-        // repeat the edge pixels into the gap (4 edges + 4 corners) so mipmaps do not pull in transparent black or neighbours
-        if (padY > 0) {
-          g.drawImage(img, 0, 0, iw, 1, X, Y - padY, w, padY);
-          g.drawImage(img, 0, ih - 1, iw, 1, X, Y + h, w, padY);
-        }
-        if (padX > 0) {
-          g.drawImage(img, 0, 0, 1, ih, X - padX, Y, padX, h);
-          g.drawImage(img, iw - 1, 0, 1, ih, X + w, Y, padX, h);
-        }
-        if (padX > 0 && padY > 0) {
-          g.drawImage(img, 0, 0, 1, 1, X - padX, Y - padY, padX, padY);
-          g.drawImage(img, iw - 1, 0, 1, 1, X + w, Y - padY, padX, padY);
-          g.drawImage(img, 0, ih - 1, 1, 1, X - padX, Y + h, padX, padY);
-          g.drawImage(img, iw - 1, ih - 1, 1, 1, X + w, Y + h, padX, padY);
-        }
-      }
-    const t = g ? new THREE.CanvasTexture(cv) : blankTexture();
-    if (g) {
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-      t.anisotropy = 4;
-      uploadAndRelease(t);
-    }
-    sh.tex = t;
+      H = sheetDim(sh.h, maxH, 16);
     sh.W = W;
     sh.H = H; // full-size width / height: batchKitPlanes' & finishRow's UVs
+    // a sheet whose signs are not drawn yet (#486) waits for stepDeferredAtlas, when every image in it can be drawn
+    // again from its recipe (canvasTexture's redraw); until then its planes show a 1 px stand-in
+    if (sh.items.some((it) => isPending(it.img)) && sh.items.every((it) => it.img.__redraw)) {
+      for (const it of sh.items) it.img.__inDeferredSheet = true;
+      sh.tex = standIn();
+      DEFERRED.push({
+        tex: sh.tex,
+        W,
+        H,
+        s,
+        items: sh.items,
+        next: 0,
+        cv: null,
+        g: null,
+        mats: null,
+        at: null,
+      });
+      continue;
+    }
+    for (const it of sh.items) drawPending(it.img); // needed now
+    const { cv, g } = scaledCanvas(W, H, s);
+    if (g) for (const it of sh.items) blit(g, it.img, it);
+    sh.tex = g ? sheetTexture(cv) : blankTexture();
   }
   return at;
+}
+// one image into its place on a sheet, with its edge pixels repeated into the gap around it
+function blit(g, img, { x: X, y: Y, w, h, padX, padY }) {
+  const iw = img.width, // its own pixels (fewer than w x h when stored scaled)
+    ih = img.height;
+  if (iw === w && ih === h) g.drawImage(img, X, Y);
+  else g.drawImage(img, X, Y, w, h);
+  // repeat the edge pixels into the gap (4 edges + 4 corners) so mipmaps do not pull in transparent black or neighbours
+  if (padY > 0) {
+    g.drawImage(img, 0, 0, iw, 1, X, Y - padY, w, padY);
+    g.drawImage(img, 0, ih - 1, iw, 1, X, Y + h, w, padY);
+  }
+  if (padX > 0) {
+    g.drawImage(img, 0, 0, 1, ih, X - padX, Y, padX, h);
+    g.drawImage(img, iw - 1, 0, 1, ih, X + w, Y, padX, h);
+  }
+  if (padX > 0 && padY > 0) {
+    g.drawImage(img, 0, 0, 1, 1, X - padX, Y - padY, padX, padY);
+    g.drawImage(img, iw - 1, 0, 1, 1, X + w, Y - padY, padX, padY);
+    g.drawImage(img, 0, ih - 1, 1, 1, X - padX, Y + h, padX, padY);
+    g.drawImage(img, iw - 1, ih - 1, 1, 1, X + w, Y + h, padX, padY);
+  }
+}
+// a finished sheet: on the GPU now, its canvas released
+function sheetTexture(cv) {
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 4;
+  uploadAndRelease(t);
+  return t;
+}
+
+// ---------------- sheets drawn after the title screen is up (#486) ----------------
+// The street zones build with deferDrawing on (src/core/Game.js): packAtlas lays the sheets out from the sizes alone
+// and leaves the drawing here. stepDeferredAtlas() runs every frame from the title screen on (src/core/GameLoop.js):
+// nearest sheet first (from the camera), each sign drawn from its recipe and copied into the sheet exactly as packAtlas
+// would have, the finished sheet uploaded and swapped in for its stand-in, its canvas released. It stops after budgetMs,
+// except that a sheet within nearM of the camera is always finished at once, so nothing near shows the stand-in.
+const DEFERRED = [];
+let STAND_IN = null;
+// the 1 px picture of an unfinished sheet: a texture per sheet (so its materials can be found), the same sampling as
+// the finished one so swapping does not touch the shader
+function standIn() {
+  if (!STAND_IN) {
+    STAND_IN = document.createElement('canvas');
+    STAND_IN.width = STAND_IN.height = 1;
+    const g = STAND_IN.getContext('2d');
+    if (g) {
+      g.fillStyle = 'rgba(58,58,62,0)'; // opaque planes: a dark grey; transparent ones: nothing
+      g.fillRect(0, 0, 1, 1);
+    }
+  }
+  const t = new THREE.CanvasTexture(STAND_IN);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 4;
+  t.userData.standIn = true;
+  return t;
+}
+export const deferredSheets = () => DEFERRED.length;
+// where each unfinished sheet is (the world bounding boxes of the meshes that show it: a row runs hundreds of metres
+// along a street, and its bounding sphere would reach far beyond it) and which materials show it; once, the first time
+// it is needed
+function locateDeferred(scene) {
+  const byTex = new Map(DEFERRED.filter((r) => !r.mats).map((r) => [r.tex, r]));
+  if (!byTex.size) return;
+  for (const r of byTex.values()) {
+    r.mats = new Set();
+    r.at = [];
+  }
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of [o.material].flat()) {
+      if (!m) continue;
+      for (const k of TEX_SLOTS) {
+        const r = m[k] && byTex.get(m[k]);
+        if (!r) continue;
+        r.mats.add(m);
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        // its own world matrix: hidden subtrees (furniture beyond 45 m ...) are not kept up to date
+        // (src/graphics/VisibleMatrices.js), so matrixWorld may still be the identity here
+        o.updateWorldMatrix(true, false);
+        r.at.push(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+      }
+    }
+  });
+}
+// how far the nearest part of an unfinished sheet's planes is from p (m, along the ground)
+function sheetDist(r, p) {
+  let d = Infinity;
+  for (const b of r.at) {
+    const dx = Math.max(b.min.x - p.x, 0, p.x - b.max.x),
+      dz = Math.max(b.min.z - p.z, 0, p.z - b.max.z);
+    d = Math.min(d, Math.hypot(dx, dz));
+  }
+  return d;
+}
+function finishDeferred(r) {
+  const t = r.g ? sheetTexture(r.cv) : blankTexture();
+  for (const m of r.mats || []) for (const k of TEX_SLOTS) if (m[k] === r.tex) m[k] = t;
+  r.tex.dispose();
+  r.cv = r.g = null;
+}
+// focus: where the drawing should start (the camera, or where the player will appear); view: where the camera is
+// (default focus): a sheet with planes within nearM of it is finished at once. Returns the sheets still to draw.
+export function stepDeferredAtlas(
+  scene,
+  focus,
+  { view = focus, budgetMs = 6, nearM = 80, nearCapMs = Infinity, all = false } = {}
+) {
+  if (!DEFERRED.length) return 0;
+  locateDeferred(scene);
+  for (const r of DEFERRED) {
+    r.d = sheetDist(r, focus);
+    r.near = sheetDist(r, view) <= nearM;
+  }
+  DEFERRED.sort((a, b) => b.near - a.near || a.d - b.d);
+  const t0 = performance.now();
+  // a positive budget always draws at least one sign, so every call gets somewhere; sheets near the view go on past
+  // the budget, up to nearCapMs (the title screen's camera has ~40 row meshes within 80 m: drawing them all in one
+  // frame would freeze the title screen for over a second)
+  for (let n = 0; DEFERRED.length; n++) {
+    const r = DEFERRED[0];
+    if (!all && n > 0) {
+      const el = performance.now() - t0;
+      if (r.near ? el >= nearCapMs : el >= budgetMs) break;
+    } else if (!all && !r.near && budgetMs <= 0) break;
+    if (!r.cv) {
+      const { cv, g } = scaledCanvas(r.W, r.H, r.s);
+      r.cv = cv;
+      r.g = g;
+    }
+    const it = r.items[r.next++];
+    if (r.g) {
+      // its own canvas if that was drawn after all (shown on its own somewhere), else a fresh one from its recipe
+      const own = !isPending(it.img) && it.img.width > 1;
+      const src = own ? it.img : it.img.__redraw();
+      dropPending(it.img);
+      blit(r.g, src, it);
+      if (!own) releaseCanvas(src);
+    }
+    if (r.next === r.items.length) {
+      finishDeferred(r);
+      DEFERRED.shift();
+    }
+  }
+  return DEFERRED.length;
+}
+// unit tests
+export function resetDeferredAtlas() {
+  DEFERRED.length = 0;
 }
 // a MeshStandardMaterial that is nothing but a colour (no textures, opaque, no glow, default render
 // state): its key without the colour, or null. The colour then goes into vertex colours (finishRow).

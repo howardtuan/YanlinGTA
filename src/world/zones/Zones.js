@@ -17,6 +17,7 @@
 //
 // 順序很重要：ZONES 的順序就是 build 的順序，跟拆檔前 src/world/Interiors.js 裡的呼叫順序完全一樣；很多地方共用亂數，
 // 順序一換，樹、灌木、冷氣的位置就會跟著變。新的區加在最後面。
+import { deferDrawing } from '../../graphics/GpuMemLifecycle.js';
 import * as THREE from 'three';
 import { Kit, regMat, finishRow, rowTools, ROWT, YHT, sg, lcg, MATS } from '../Kit.js';
 import { CF_DROP, campusFix, campusAdd } from '../CampusFix.js';
@@ -460,6 +461,7 @@ export const zoneTreeHide = (data) => ZONES.flatMap((z) => z.treeHide?.(data) ||
 // afterZone(): called after each zone (src/core/Game.js releases the sign canvases its shop rows copied into their
 // atlas sheets there, so they never pile up: src/graphics/GpuMemLifecycle.js)
 // onProgress(p, label): before each zone, p = zones done / zones (0..1), label 「搭建<zone name>」 (the loading bar)
+// deferSigns: canvases made while the zones build are drawn later (#486, src/world/Kit.js stepDeferredAtlas)
 // frame(): resolves after the browser painted (src/core/Game.js nextFrame); awaited before a zone only when the
 // zones since the last paint took yieldMs or more (#464: the bar moves through the ~6 s of zones, while a frame
 // per zone would add ~0.5 s to the load); onWait(ms) gets the time each of those waits took
@@ -483,24 +485,31 @@ export async function runZones(
     frame = null,
     yieldMs = 70,
     onWait = null,
+    deferSigns = false,
     now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   } = {}
 ) {
   I.zoneTimes = [];
   let painted = now();
-  for (let i = 0; i < list.length; i++) {
-    const z = list[i];
-    onProgress?.(i / list.length, `搭建${z.name}`);
-    if (frame && now() - painted >= yieldMs) {
-      const w0 = now();
-      await frame();
-      painted = now();
-      onWait?.(painted - w0);
+  // the zones' canvases are drawn later (#486, src/graphics/GpuMemLifecycle.js deferDrawing): only while the zones build
+  if (deferSigns) deferDrawing(true);
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const z = list[i];
+      onProgress?.(i / list.length, `搭建${z.name}`);
+      if (frame && now() - painted >= yieldMs) {
+        const w0 = now();
+        await frame();
+        painted = now();
+        onWait?.(painted - w0);
+      }
+      const t0 = now();
+      z.build(...args);
+      afterZone();
+      I.zoneTimes.push({ name: z.name, ms: Math.round(now() - t0) });
     }
-    const t0 = now();
-    z.build(...args);
-    afterZone();
-    I.zoneTimes.push({ name: z.name, ms: Math.round(now() - t0) });
+  } finally {
+    if (deferSigns) deferDrawing(false);
   }
   onProgress?.(1, '');
 }

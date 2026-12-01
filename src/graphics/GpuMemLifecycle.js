@@ -15,6 +15,7 @@ const S = {
   atlasMaxH: 4096, // full-size height a sheet may grow to before a new one starts
   anisotropy: 4, // canvas texture anisotropic filtering (PerfProfile: mobile 2, desktop 4)
   renderer: null,
+  defer: false, // canvasTexture() leaves new canvases undrawn (deferDrawing, #486)
 };
 
 const clampScale = (v) => Math.min(1, Math.max(0.25, Number(v) || 1));
@@ -83,7 +84,11 @@ export function canvasTexture(w, h, draw, repeat = true, { dynamic = false } = {
   const scale = S.texScale;
   const { cv, g } = scaledCanvas(w, h, scale);
   if (!g) return blankTexture();
-  draw(g, w, h);
+  if (S.defer && !dynamic) {
+    // drawn later (deferDrawing): by drawPending() if it is shown on its own, or straight into its atlas sheet
+    cv.__draw = () => draw(g, w, h);
+    PENDING.add(cv);
+  } else draw(g, w, h);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = S.anisotropy;
@@ -92,13 +97,46 @@ export function canvasTexture(w, h, draw, repeat = true, { dynamic = false } = {
   else {
     markShared(cv);
     // the same pixels again, should the GPU copy ever be needed after flushShared() released the canvas
-    t.userData.redraw = () => {
+    t.userData.redraw = cv.__redraw = () => {
       const r = scaledCanvas(w, h, scale);
       if (r.g) draw(r.g, w, h);
       return r.cv;
     };
   }
   return t;
+}
+
+// ---- canvases drawn later (#486) ----
+// Drawing the ~2,400 shop signs (the first measure and raster of every glyph at every size) was over half of the street
+// zones' build time. While deferDrawing(true) (the street zones, src/core/Game.js) canvasTexture() makes the canvas
+// but does not draw on it yet. A shop row's atlas (src/world/Kit.js packAtlas) needs only the sizes to lay its sheets
+// out; it draws the signs into its sheets after the title screen is up (stepDeferredAtlas), nearest first.
+// drawPendingCanvases() draws at once every pending canvas that is shown on its own (a material in the scene uses it)
+// or that no deferred sheet took; ctex() and drawPending() draw one when it is asked for.
+const PENDING = new Set();
+export function deferDrawing(on) {
+  S.defer = !!on;
+}
+export const isPending = (cv) => PENDING.has(cv);
+export const deferring = () => S.defer;
+export function drawPending(cv) {
+  if (!PENDING.has(cv)) return false;
+  PENDING.delete(cv);
+  cv.__draw();
+  return true;
+}
+// forget a pending canvas (its atlas sheet drew it from __redraw instead)
+export const dropPending = (cv) => PENDING.delete(cv);
+export function drawPendingCanvases(scene) {
+  if (!PENDING.size) return 0;
+  const shown = new Set();
+  forEachSceneTex(scene, (t) => {
+    if (t.image) shown.add(t.image);
+  });
+  let n = 0;
+  for (const cv of [...PENDING])
+    if ((shown.has(cv) || !cv.__inDeferredSheet) && drawPending(cv)) n++;
+  return n;
 }
 
 // drop a canvas's pixels (WebKit frees the backing store of a 1x1 canvas right away)
@@ -294,6 +332,8 @@ export function gcNudge() {
 
 // unit tests: back to the unconfigured state
 export function resetGpuMem() {
+  S.defer = false;
+  PENDING.clear();
   S.texScale = 1;
   S.atlasScale = 1;
   S.atlasMaxH = 4096;

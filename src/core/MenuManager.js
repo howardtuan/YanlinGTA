@@ -3,6 +3,7 @@ import { saveSettings } from '../systems/AudioSystem.js';
 import { readSave, writeSave, applySave, clearSave } from '../systems/SaveSystem.js';
 import { resolveQuality } from './GameLoop.js';
 import { QUALITY, Q_NAME, isCustom, reloadPending } from './GraphicsConfig.js';
+import { stepDeferredAtlas, deferredSheets } from '../world/Kit.js';
 
 // 設定 → ⚙ 細部顯示設定: one row per display setting (src/core/GraphicsConfig.js); live ones switch at once
 const GFX_ROWS = [
@@ -171,6 +172,14 @@ export class MenuManager {
       if (game._starting) return;
       game._starting = true;
       game.audio.init(); // music starts on this click (browsers need a gesture)
+      // shop signs still waiting for their atlas sheets (#486): the ones near where you start are drawn below before the
+      // first frame of play (up to ~1 s right after the title screen appears): say so on the button and let it paint
+      if (deferredSheets() && $('btnStart')) {
+        $('btnStart').innerHTML = '<span>載入街景…</span>';
+        await new Promise((r) => {
+          requestAnimationFrame(() => setTimeout(r, 0));
+        });
+      }
       $('title').classList.add('hidden');
       // straight into the game: the world, interiors, physics and shaders are all built before the title screen
       // shows, so the old 5 s progress bar after 「▶ 開始遊戲」 only made people wait (#442)
@@ -202,6 +211,9 @@ export class MenuManager {
       } else {
         game.missions.start();
       }
+      // shop signs still waiting for their atlas sheets (#486, src/world/Kit.js) within 80 m of where you start (the
+      // saved place or the gate): drawn now, before the first frame of play; the rest keep coming a few ms a frame
+      stepDeferredAtlas(game.scene, game.player.worldPos(), { budgetMs: 0 });
       $('app').onclick = () => {
         if (game.state === 'play' && !game.input.touch && !game.mouseOwnedByUI()) {
           lockPointer(game.renderer.domElement);

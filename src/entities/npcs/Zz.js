@@ -21,6 +21,7 @@ import { buildLaptop, gameScreen } from './DevNPC.js';
 import { serviceWear } from './Service.js';
 import { canvasTexture } from '../../graphics/GpuMemLifecycle.js';
 
+import { whenImage } from '../../graphics/SharedImages.js';
 const M = (h, m = 0) => h * 60 + m;
 const minuteOf = (clock) => ((clock % 1440) + 1440) % 1440;
 const H32 = (n) => {
@@ -202,16 +203,15 @@ export class Zz {
         x.fillText('資管要贏', 128, 70);
         x.font = '700 18px sans-serif';
         x.fillText('票投彥霖 34', 128, 100);
-        // his wallpaper, the same as on the laptop's desktop (src/ui/PC.js .pc-screen.own)
-        const wp = new Image();
-        wp.onload = () => {
+        // his wallpaper, the same as on the laptop's desktop (src/ui/PC.js .pc-screen.own); one download shared with
+        // 彥霖's desktop at home (src/graphics/SharedImages.js)
+        whenImage('assets/pc/yanlin.jpg', (wp) => {
           const k = Math.max(256 / wp.width, 160 / wp.height),
             w = wp.width * k,
             h = wp.height * k;
           x.drawImage(wp, (256 - w) / 2, (160 - h) / 2, w, h);
           if (tex) tex.needsUpdate = true;
-        };
-        wp.src = 'assets/pc/yanlin.jpg';
+        });
       },
       false,
       { dynamic: true }

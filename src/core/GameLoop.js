@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { surfaceAt } from '../world/Terrain.js';
 import { Nano } from '../ui/phone/Nano.js';
 import { QUALITY, Q_NAME, AUTO_TUNING } from './GraphicsConfig.js';
+import { deferredSheets, stepDeferredAtlas } from '../world/Kit.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -351,6 +352,21 @@ export class GameLoop {
     game._physStepped = false;
     this.updateSky(dt);
     this.vehicleLod(dt);
+    // shop-row atlas sheets not drawn yet (#486, src/world/Kit.js): a few ms a frame from the title screen on, nearest
+    // first (to where the player starts while the title screen is up, then to the camera), anything within 80 m of that
+    // first and with up to 40 ms a frame; all of them before the benchmark measures anything
+    if (deferredSheets())
+      stepDeferredAtlas(
+        game.scene,
+        game.state === 'title' ? game.player.worldPos() : game.camera.position,
+        {
+          // the title screen's camera circles the clock tower; what matters when you press start is the gate
+          view: game.state === 'title' ? game.player.worldPos() : game.camera.position,
+          budgetMs: game.state === 'title' ? 12 : 6,
+          nearCapMs: 40,
+          all: game.state === 'bench',
+        }
+      );
     game.world.update(
       game.time,
       game.night,

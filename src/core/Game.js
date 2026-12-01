@@ -51,7 +51,7 @@ import { GateDuty } from '../systems/minigames/GateDuty.js';
 import { McShift } from '../systems/minigames/McShift.js';
 import { Massage } from '../systems/minigames/Massage.js';
 import { Prompts, dual } from '../ui/Prompts.js';
-import { writeSave } from '../systems/SaveSystem.js';
+import { writeSave, readSave } from '../systems/SaveSystem.js';
 import { PC } from '../ui/PC.js';
 import { Detective } from '../systems/minigames/Detective.js';
 import { AutoSolve } from '../systems/AutoSolve.js';
@@ -125,8 +125,9 @@ import {
   releaseAtlasSources,
   flushShared,
   gcNudge,
+  drawPendingCanvases,
 } from '../graphics/GpuMemLifecycle.js';
-import { TEX, setKitMaterialMode } from '../world/Kit.js';
+import { TEX, setKitMaterialMode, stepDeferredAtlas, deferredSheets } from '../world/Kit.js';
 import { PerfHud } from './PerfHud.js';
 import { Benchmark } from '../systems/Benchmark.js';
 import { VehicleSpawner } from './VehicleSpawner.js';
@@ -455,13 +456,20 @@ class Game {
       yieldMs: ZONE_YIELD_MS,
       onWait: (ms) => this.bootDiag.waited(ms),
       // batch-release one-off shop sign canvases during buildZones while keeping cross-street shared kit textures
-      afterZone: () =>
+      // the street zones' shop signs are drawn into their atlas sheets after the title screen is up (#486, src/world/Kit.js
+      // stepDeferredAtlas); ?signdefer=0 draws them during the build as before. A sign shown on its own (not only through
+      // an atlas sheet) is drawn after its zone: GpuMemLifecycle drawPendingCanvases
+      deferSigns: !/[?&]signdefer=0\b/.test(location.search),
+      afterZone: () => {
+        drawPendingCanvases(this.scene);
         releaseAtlasSources(this.scene, TEX, {
           minBatch: 80,
           keepReusable: true,
           fromChild: interiorStart,
-        }),
+        });
+      },
     });
+    drawPendingCanvases(this.scene);
     releaseAtlasSources(this.scene, TEX, { fromChild: interiorStart });
     gcNudge(); // Apple WebKit: collect the build's garbage now (GpuMemLifecycle)
 
@@ -708,6 +716,18 @@ class Game {
     // 力行 277 寢的迷你麻將桌：揪力行的人打台式麻將（src/systems/mahjong/Mahjong.js）
     this.mahjong = new DormMahjong(this);
 
+    // the shop signs around where you will start (your saved place, else the gate) are drawn now, before the title
+    // screen, so pressing start never waits for them and nothing near you shows a sign not drawn yet; the rest come
+    // after the title screen is up (#486, src/world/Kit.js stepDeferredAtlas). ?signdefer=all leaves these for later too
+    if (deferredSheets() && !/[?&]signdefer=all\b/.test(location.search)) {
+      await stage('near-signs', 0.87, '畫出發地附近的招牌');
+      const sv = readSave();
+      stepDeferredAtlas(
+        this.scene,
+        sv?.pos ? { x: sv.pos.x, y: 0, z: sv.pos.z } : this.player.worldPos(),
+        { budgetMs: 0 }
+      );
+    }
     await stage('compile-shaders', 0.88, '預編譯著色器');
     // bake the sky environment map before precompiling: setting scene.environment changes the program key of every
     // MeshStandardMaterial, so compiling first would build ~56 programs that are thrown away on the first frame

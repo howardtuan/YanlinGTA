@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runZones } from '../../src/world/zones/Zones.js';
 import { createBootDiag } from '../../src/core/BootDiag.js';
+import { deferring, resetGpuMem } from '../../src/graphics/GpuMemLifecycle.js';
 
 // a fake clock: each zone's build "takes" its ms, each frame 16 ms
 const setup = (costs) => {
@@ -62,6 +63,32 @@ describe('runZones (#464 loading bar)', () => {
     const I = {};
     await runZones(I, s.list, [], { now: s.now });
     expect(I.zoneTimes.map((z) => z.ms)).toEqual([100, 100]);
+  });
+});
+
+describe('runZones deferSigns (#486)', () => {
+  it('only the street zones build with their canvases left for later: on for every zone, off after, off when a zone throws', async () => {
+    resetGpuMem();
+    const seen = [];
+    const z = (name, f = () => {}) => ({ name, build: () => (seen.push(deferring()), f()) });
+    await runZones({}, [z('A'), z('B')], [], { deferSigns: true });
+    expect(seen).toEqual([true, true]);
+    expect(deferring()).toBe(false);
+    await runZones({}, [z('C')], []);
+    expect(seen.at(-1), 'not asked: drawn as before').toBe(false);
+    await expect(
+      runZones(
+        {},
+        [
+          z('D', () => {
+            throw new Error('zone failed');
+          }),
+        ],
+        [],
+        { deferSigns: true }
+      )
+    ).rejects.toThrow('zone failed');
+    expect(deferring()).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // #302 外觀網格 vs 碰撞：tools/collision_mesh_check.mjs 在遊戲裡抓到「看得到卻穿得過」的位置，修好後這些點要被擋住。
 // 這裡在 node 裡建出那幾個街區（只建街屋，不建整張地圖），看玩家在那一點（身體半徑 0.38 m、腳在地面）會不會碰到牆。
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
@@ -61,20 +61,51 @@ const SPOTS = {
   'D 區': [[-61.63, 166.63]], // 陸華樓一樓拉下的鐵捲門
 };
 
+const MISSING_CONTOUR_RE = /找不到 .+ 的碰撞輪廓/;
+
+function collectMissingContourWarnings(warnCalls) {
+  return warnCalls.map((args) => args.join(' ')).filter((msg) => MISSING_CONTOUR_RE.test(msg));
+}
+
+function assertNoMissingContourWarnings(warnCalls) {
+  const hits = collectMissingContourWarnings(warnCalls);
+  if (hits.length > 0) {
+    throw new Error(
+      `非預期的碰撞輪廓遺失警告 (${hits.length} 筆):\n${hits.slice(0, 10).join('\n')}`
+    );
+  }
+}
+
 function buildZone(name) {
   const scene = new THREE.Scene(),
     I = new Interiors(scene),
     collision = new CollisionWorld({ minX: -820, maxX: 1000, minZ: -900, maxZ: 740 });
   const z = ZONES.find((zz) => zz.name === name);
+  // 對齊 MapBuilder.buildWorld()：建區前先為 z.look 隱藏的建物（open.bare）註冊原輪廓碰撞多邊形，
+  // 讓各街屋 *Uncollide 能依 b.pts 參考找到並收斂，同時不把未隱藏建物混進本測試的阻擋判定。
+  if (z.look) {
+    for (const b of data.buildings) {
+      const probe = { ...b };
+      z.look(probe);
+      if (probe.look?.open?.bare) collision.addPolygon(b.pts, 10);
+    }
+  }
   z.build(I, scene, data, collision);
   return { I, collision };
 }
 
 describe('#302 街屋：看得到的牆要擋人', () => {
   const built = {};
+  let warnSpy;
   beforeAll(() => {
+    warnSpy = vi.spyOn(console, 'warn');
     for (const name of Object.keys(SPOTS)) built[name] = buildZone(name);
+    // 同步涵蓋大仁二街街屋（StreetDaren2）與路口越界修正（RoadClearance）的同類輪廓收斂邏輯
+    for (const extra of ['大仁二街街屋', '路口越界修正']) buildZone(extra);
   }, 120e3);
+  afterAll(() => {
+    warnSpy?.mockRestore();
+  });
   for (const [name, pts] of Object.entries(SPOTS))
     it(`${name}：掃描抓到的點現在都碰得到牆`, () => {
       const { I, collision } = built[name];
@@ -84,4 +115,24 @@ describe('#302 街屋：看得到的牆要擋人', () => {
       );
       expect(free).toEqual([]);
     });
+
+  it('各區建置不應產生任何「找不到 ... 的碰撞輪廓」警告', () => {
+    expect(() => assertNoMissingContourWarnings(warnSpy.mock.calls)).not.toThrow();
+    expect(collectMissingContourWarnings(warnSpy.mock.calls)).toEqual([]);
+  });
+
+  it('偵測到無效 ID 或缺碰撞多邊形警告時斷言應明確失敗', () => {
+    expect(() =>
+      assertNoMissingContourWarnings([['[huanzhong] 找不到 invalid_id 的碰撞輪廓']])
+    ).toThrow(/非預期的碰撞輪廓遺失警告/);
+    expect(() =>
+      assertNoMissingContourWarnings([['[xinzhongbei] 找不到 f999999 的碰撞輪廓']])
+    ).toThrow(/非預期的碰撞輪廓遺失警告/);
+    expect(() =>
+      assertNoMissingContourWarnings([['[daren2] 找不到 w442454836 的碰撞輪廓']])
+    ).toThrow(/非預期的碰撞輪廓遺失警告/);
+    expect(() =>
+      assertNoMissingContourWarnings([['[road-clearance] 找不到 f2_625 的碰撞輪廓']])
+    ).toThrow(/非預期的碰撞輪廓遺失警告/);
+  });
 });
